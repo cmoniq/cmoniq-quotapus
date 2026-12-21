@@ -1,3 +1,17 @@
 # Changelog
 
 All notable changes to `@cmoniq/cmoniq-quotapus` are documented in this file.
+
+## 0.2.0 - 2026-12-21
+
+### Added
+
+- Loopback HTTP gateway (`127.0.0.1`) serving OpenAI-compatible `POST /v1/chat/completions`, live `GET /v1/models`, `GET /limits`, and `GET /health` routes for direct tool calls outside agent sessions.
+- Live subscription room reporting (`quotapus limits [--json]` and `GET /limits`) returning each window's remaining share, next reset timestamp, and read time — or an explicit `unknown` state with the reason.
+- Hot-reloading JSON configuration (`~/.config/quotapus/config.json`) with allowlist enforcement, `cmoniq-tools.json` served-model sync, and isolated secret resolution via `@cmoniq/cmoniq-lockodile` (`env://`, `file://`, `op://`, `sops://`).
+- Optional runtime extension seam (`QUOTAPUS_EXTENSION` / `@cmoniq/cmoniq-quotapus-pro`) for commercial room-plan scheduling without changing Free Core behavior when absent.
+- Public Tier 2 kit (`README.md`, `docs/quickstart.md`, `docs/reference.md`, `llms.txt`, and `assets/`), structured `@cmoniq/cmoniq-logging` run archives, and uniform per-level CLI `--help` / refusal handling.
+
+### Changed
+
+- Read package version dynamically from `package.json`, resolved config/data roots via `@cmoniq/cmoniq-config`, and extracted Pro batch-task planning into the separate private `quotapus-pro` extension.
