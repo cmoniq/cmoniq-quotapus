@@ -1,0 +1,12 @@
+{
+  "port": 8791,
+  "upstream": {
+    "baseUrl": "https://api.minimax.io/v1",
+    "provider": "minimax",
+    "timeoutSeconds": 120
+  },
+  "allowedModels": ["minimax-m3.1-flash"],
+  "subscriptionKeys": {
+    "minimax": "env://MINIMAX_API_KEY"
+  }
+}

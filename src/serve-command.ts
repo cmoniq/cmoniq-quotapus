@@ -1,0 +1,102 @@
+/**
+ * The `serve` command: the process that serves the calls of the tools.
+ *
+ * The process listens on the loopback interface (SRQ-QTP-005) and serves the calls of the
+ * tools. It reads the configuration again while it runs: a change applies to the next
+ * request, and a configuration that cannot be loaded is refused with its reason while the
+ * previous one keeps serving (SRQ-QTP-007, SRQ-QTP-010).
+ *
+ * If an optional extension such as `@cmoniq/cmoniq-quotapus-pro` is installed, it starts
+ * alongside the HTTP server and stops cleanly on shutdown.
+ */
+
+import { configIgnoredWarning } from "./cli-refusals.js"
+import { ConfigHolder, type QuotapusConfig } from "./config.js"
+import { loadQuotapusExtension, type QuotapusExtension } from "./extension.js"
+import { readLimits } from "./limits.js"
+import { getLogger } from "./logger.js"
+import { printResult, reportNote, reportWarning } from "./output.js"
+import type { SecretReader } from "./secrets.js"
+import { QuotapusServer } from "./server.js"
+import { readKey, readSubscriptionKey } from "./subscription-keys.js"
+
+/** What the process needs to serve the calls of the tools. */
+export interface ServeOptions {
+  /** The file the configuration was read from. */
+  readonly configPath: string
+  /** The configuration that the process starts with. */
+  readonly config: QuotapusConfig
+  /** The reader of the keys of the subscriptions. */
+  readonly reader: SecretReader
+  /** The key of the provider of the upstream. */
+  readonly providerKey: string
+  /** Optional explicit extension override (`null` disables automatic probing). */
+  readonly extension?: QuotapusExtension | null
+}
+
+/** Serve the calls of the tools until the process is asked to stop. */
+export async function serve(options: ServeOptions): Promise<void> {
+  const { configPath, config, reader } = options
+  let providerKey = options.providerKey
+  const holder = new ConfigHolder(configPath, config)
+  const server = new QuotapusServer({
+    config: () => holder.config,
+    providerKey: () => providerKey,
+    // The room left of every subscription needs its own key: the key of the upstream
+    // provider serves the calls, the other keys serve the limits.
+    subscriptionKey: (name) => readSubscriptionKey(reader, holder.config, name),
+  })
+  const port = await server.listen(config.port)
+  printResult(`quotapus listens on 127.0.0.1:${port}`)
+  reportNote("quotapus serves the calls of the tools", "quotapus.serve.started", {
+    port,
+    models: config.allowedModels,
+  })
+
+  holder.start((result) => {
+    if (!result.ok) {
+      reportWarning(configIgnoredWarning(configPath, result.reason), "quotapus.config.refused")
+      return
+    }
+    try {
+      providerKey = readKey(reader, result.config)
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err)
+      reportWarning(configIgnoredWarning(configPath, reason), "quotapus.key.refused")
+      return
+    }
+    reportNote("quotapus serves with the configuration of the file", "quotapus.config.reloaded", {
+      config: configPath,
+      models: result.config.allowedModels,
+    })
+  })
+
+  const extension =
+    options.extension === null
+      ? undefined
+      : options.extension !== undefined
+        ? options.extension
+        : await loadQuotapusExtension()
+
+  const stopExtension = extension
+    ? extension.start({
+        getConfig: () => holder.config,
+        readLimits: () =>
+          readLimits({
+            config: () => holder.config,
+            subscriptionKey: (name) => readSubscriptionKey(reader, holder.config, name),
+          }),
+        logger: getLogger(),
+      })
+    : () => {}
+
+  await new Promise<void>((resolvePromise) => {
+    const stop = (): void => {
+      stopExtension()
+      holder.stop()
+      void server.close().then(() => resolvePromise())
+    }
+    process.once("SIGINT", stop)
+    process.once("SIGTERM", stop)
+  })
+}

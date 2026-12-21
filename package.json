@@ -1,0 +1,53 @@
+{
+  "name": "@cmoniq/cmoniq-quotapus",
+  "version": "0.1.0",
+  "description": "Use every drop of your AI subscription room",
+  "license": "FSL-1.1-ALv2",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cmoniq/cmoniq-quotapus.git"
+  },
+  "homepage": "https://github.com/cmoniq/cmoniq-quotapus#readme",
+  "bugs": {
+    "url": "https://github.com/cmoniq/cmoniq-quotapus/issues"
+  },
+  "author": "Simon",
+  "type": "module",
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "bin": {
+    "quotapus": "./dist/src/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc && chmod +x dist/src/cli.js",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && if [ -f ../lib/run_tests.mjs ]; then node ../lib/run_tests.mjs --import ./dist/test/suite-setup.js dist/test/*.test.js; else node --test --test-concurrency=4 --import ./dist/test/suite-setup.js dist/test/*.test.js; fi",
+    "clean": "rm -rf dist"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "files": [
+    "dist/src",
+    "config",
+    "README.md",
+    "llms.txt",
+    "docs",
+    "assets"
+  ],
+  "dependencies": {
+    "@cmoniq/cmoniq-config": "^0.2.0",
+    "@cmoniq/cmoniq-logging": "^0.3.0",
+    "@cmoniq/cmoniq-lockodile": "^0.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}

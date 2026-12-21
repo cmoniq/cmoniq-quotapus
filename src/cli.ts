@@ -1,0 +1,212 @@
+#!/usr/bin/env node
+/**
+ * The command line of quotapus.
+ *
+ * Three commands:
+ *
+ * - `quotapus serve` — the process: it listens on the loopback interface and serves the
+ *   calls of the tools.
+ * - `quotapus check` — it reads the configuration and the key of the subscription and says
+ *   whether the process could start. The install script uses it before it starts the unit.
+ * - `quotapus limits` — it asks the running server how much room is left in the
+ *   subscriptions. The command never reads a key: the server holds them.
+ *
+ * The run creates its logger when it starts and closes it when it ends: the archive of the
+ * run holds the line of its start, the lines of its work and the line of its end with the
+ * exit code.
+ *
+ * A refusal carries its verdict on the first line, its cause with the values that caused
+ * it and the way out; it is logged as ERROR and ends the run with an exit code that is not
+ * 0 (SRQ-QTP-007).
+ */
+
+import {
+  asksForUsage,
+  levelUsage,
+  resolveLevel,
+  unknownFlagOf,
+  type LevelNode,
+} from "./cli-levels.js"
+import { configRefusal, keyRefusal, startRefusal, unknownWordRefusal } from "./cli-refusals.js"
+import { DEFAULT_CONFIG_PATH, loadConfig } from "./config.js"
+import { closeLogger, startLogger } from "./logger.js"
+import { showLimits } from "./limits-command.js"
+import { printResult, reportError, reportNote, reportRefusal } from "./output.js"
+import { serve } from "./serve-command.js"
+import { createSecretReader, type SecretReader } from "./secrets.js"
+import { readKey } from "./subscription-keys.js"
+import { VERSION } from "./version.js"
+
+/** The commands of the tool. */
+const USAGE = [
+  `quotapus ${VERSION} - the gateway of the model calls of the tools`,
+  "",
+  "usage:",
+  "  quotapus serve [--config <path>]   serve the calls of the tools",
+  "  quotapus check [--config <path>]   tell whether the process could start",
+  "  quotapus limits [--config <path>] [--json]",
+  "                                     tell the room left in the subscriptions",
+  "",
+  "the configuration of the process:",
+  `  ${DEFAULT_CONFIG_PATH} (or the path of --config, or $QUOTAPUS_CONFIG)`,
+].join("\n")
+
+/** The levels of the command line of the tool. */
+const LEVELS: LevelNode = {
+  name: "quotapus",
+  summary: "the gateway of the model calls of the tools",
+  usage: USAGE,
+  flags: [],
+  children: [
+    {
+      name: "serve",
+      summary: "serve the calls of the tools",
+      usage: "[--config <path>]",
+      flags: ["--config"],
+      children: [],
+    },
+    {
+      name: "check",
+      summary: "tell whether the process could start",
+      usage: "[--config <path>]",
+      flags: ["--config"],
+      children: [],
+    },
+    {
+      name: "limits",
+      summary: "tell the room left in the subscriptions",
+      usage: "[--config <path>] [--json]",
+      flags: ["--config", "--json"],
+      children: [],
+    },
+    {
+      name: "help",
+      summary: "print the usage of the tool",
+      usage: "",
+      flags: [],
+      children: [],
+    },
+    {
+      name: "version",
+      summary: "print the version",
+      usage: "",
+      flags: [],
+      children: [],
+    },
+  ],
+}
+
+/** Run the tool and tell the code it ends with. */
+async function main(argv: string[]): Promise<number> {
+  startLogger()
+  const code = await run(argv)
+  closeLogger(code)
+  return code
+}
+
+/** Do what the command line asks and tell the code the run ends with. */
+async function run(argv: string[]): Promise<number> {
+  if (argv[0] === "--version") {
+    printResult(VERSION)
+    return 0
+  }
+  const resolved = resolveLevel(LEVELS, argv)
+  if (resolved.unknownCommand !== undefined) {
+    reportRefusal(
+      unknownWordRefusal("quotapus", resolved.path, resolved.level, resolved.unknownCommand, "command"),
+      "quotapus.command.refused",
+    )
+    return 2
+  }
+  const rest = argv.slice(resolved.path.length)
+  if (asksForUsage(rest)) {
+    printResult(levelUsage("quotapus", resolved.path, resolved.level))
+    return 0
+  }
+  const unknownFlag = unknownFlagOf(resolved.level, rest)
+  if (unknownFlag !== undefined) {
+    reportRefusal(
+      unknownWordRefusal("quotapus", resolved.path, resolved.level, unknownFlag, "flag"),
+      "quotapus.command.refused",
+    )
+    return 2
+  }
+  const command = resolved.path[0]
+  if (command === undefined || command === "help") {
+    printResult(USAGE)
+    return 0
+  }
+  if (command === "version") {
+    printResult(VERSION)
+    return 0
+  }
+
+  reportNote("quotapus starts the command of the command line", "quotapus.run.started", { command })
+  const configPath = configPathOf(argv)
+  const loaded = loadConfig(configPath)
+  if (!loaded.ok) {
+    reportRefusal(configRefusal(configPath, loaded.reason), "quotapus.config.refused")
+    return 1
+  }
+  const config = loaded.config
+  reportNote("quotapus read the configuration of the file", "quotapus.config.read", { config: configPath })
+
+  if (command === "limits") return await showLimits(config, argv)
+
+  let reader: SecretReader
+  try {
+    reader = createSecretReader()
+  } catch (err) {
+    reportRefusal(configRefusal(configPath, reasonOf(err)), "quotapus.config.refused")
+    return 1
+  }
+
+  let providerKey: string
+  try {
+    providerKey = readKey(reader, config)
+  } catch (err) {
+    reportRefusal(keyRefusal(configPath, reasonOf(err)), "quotapus.key.refused")
+    return 1
+  }
+  reportNote("quotapus read the key of the subscription", "quotapus.key.read", {
+    provider: config.upstream.provider,
+  })
+
+  if (command === "check") {
+    printResult(
+      `the configuration ${configPath} is valid: quotapus would serve on 127.0.0.1:${config.port}`,
+    )
+    return 0
+  }
+
+  await serve({ configPath, config, reader, providerKey })
+  return 0
+}
+
+/** The path of the configuration: the argument, the environment or the default. */
+function configPathOf(argv: string[]): string {
+  const fromEnv = process.env.QUOTAPUS_CONFIG
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index]
+    if (argument === "--config" && argv[index + 1]) return argv[index + 1] as string
+    if (argument?.startsWith("--config=")) return argument.slice("--config=".length)
+  }
+  return fromEnv ?? DEFAULT_CONFIG_PATH
+}
+
+/** The reason of a failure, as a text. */
+function reasonOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+/** Start the tool. */
+main(process.argv.slice(2)).then(
+  (code) => {
+    if (code !== 0) process.exitCode = code
+  },
+  (err: unknown) => {
+    reportError(startRefusal(reasonOf(err)), "quotapus.start.failed")
+    closeLogger(1)
+    process.exitCode = 1
+  },
+)

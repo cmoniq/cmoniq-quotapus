@@ -1,0 +1,166 @@
+/**
+ * The server of quotapus.
+ *
+ * One process per machine, on the loopback interface only. Four routes:
+ *
+ * - `POST /v1/chat/completions` — the call of a tool (standard OpenAI protocol with
+ *   requested `model` validated against `allowedModels`, plus optional `caller`/`tool`).
+ * - `GET /v1/models` — the models the configuration allows at the moment of the question
+ *   (SRQ-QTP-013).
+ * - `GET /health` — the answer that tells whether quotapus runs.
+ * - `GET /limits` — the room left in the subscriptions (SRQ-QTP-008).
+ *
+ * Disallowed or missing models are refused without calling the provider (SRQ-QTP-001).
+ * Every answered, refused, or failed call writes one structured cmon-logging line
+ * (SRQ-QTP-006) — the call of a tool is answered in `completion-route.ts`.
+ *
+ * Every request runs inside the context that its headers carry: the lines of the request
+ * and the call to the provider carry the trace and the keys of the caller.
+ */
+
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
+import type { AddressInfo } from "node:net"
+import { withRequestContext } from "@cmoniq/cmoniq-logging"
+import { answerCompletion } from "./completion-route.js"
+import { readLimits } from "./limits.js"
+import { answerJson } from "./http-answer.js"
+import { VERSION } from "./version.js"
+import type { QuotapusConfig } from "./config.js"
+
+/** What the server needs to answer a request. */
+export interface ServerDependencies {
+  /** The configuration that serves the requests now — it changes with a hot reload. */
+  readonly config: () => QuotapusConfig
+  /** The key of the subscription. It is read when the process starts and kept in memory. */
+  readonly providerKey: () => string
+  /**
+   * The key of a subscription — undefined when its reference cannot be read.
+   *
+   * The room left of a subscription is asked of the provider with the key of that
+   * subscription. A subscription whose key cannot be read is answered as unknown,
+   * with the reason: the tool says what it cannot know and never guesses a number.
+   */
+  readonly subscriptionKey?: (name: string) => string | undefined
+  /** The call to the provider — the tests give their own. */
+  readonly fetchImpl?: typeof fetch
+}
+
+/** The server of quotapus. */
+export class QuotapusServer {
+  private server?: Server
+  private readonly startedAt = Date.now()
+
+  /** What the server needs to answer a request. */
+  constructor(private readonly dependencies: ServerDependencies) {}
+
+  /** Listen on the loopback interface and answer the port that was taken. */
+  async listen(port: number): Promise<number> {
+    const server = createServer((request, response) => {
+      void withRequestContext(request.headers, () => this.handle(request, response))
+    })
+    await new Promise<void>((resolvePromise, rejectPromise) => {
+      server.once("error", rejectPromise)
+      server.listen(port, "127.0.0.1", () => {
+        server.removeListener("error", rejectPromise)
+        resolvePromise()
+      })
+    })
+    this.server = server
+    return (server.address() as AddressInfo).port
+  }
+
+  /**
+   * The address the server listens on — the loopback interface only (SRQ-QTP-005).
+   *
+   * Another machine of the network cannot reach a server that binds 127.0.0.1: the address
+   * is the proof of that, and the tests read it.
+   */
+  get address(): string | undefined {
+    const server = this.server
+    if (!server) return undefined
+    const info = server.address() as AddressInfo | null
+    if (!info) return undefined
+    return `${info.address}:${info.port}`
+  }
+
+  /** Stop the server and release its port. */
+  async close(): Promise<void> {
+    const server = this.server
+    if (!server) return
+    // The callers of the test keep their connection open; the close would wait for them.
+    server.closeAllConnections()
+    await new Promise<void>((resolvePromise) => {
+      server.close(() => resolvePromise())
+    })
+    this.server = undefined
+  }
+
+  /** Answer one request of a caller. */
+  private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const path = (request.url ?? "/").split("?")[0]
+    if (request.method === "GET" && path === "/health") {
+      this.answerHealth(response)
+      return
+    }
+    if (request.method === "GET" && path === "/limits") {
+      await this.answerLimits(response)
+      return
+    }
+    if (request.method === "GET" && path === "/v1/models") {
+      this.answerModels(response)
+      return
+    }
+    if (request.method === "POST" && path === "/v1/chat/completions") {
+      await answerCompletion(request, response, this.dependencies)
+      return
+    }
+    this.answerJson(response, 404, { error: { kind: "not_found", message: `there is no route ${path}` } })
+  }
+
+  /** Answer the question whether quotapus runs. */
+  private answerHealth(response: ServerResponse): void {
+    this.answerJson(response, 200, {
+      status: "ok",
+      service: "quotapus",
+      version: VERSION,
+      uptimeSeconds: Math.round((Date.now() - this.startedAt) / 1000),
+    })
+  }
+
+  /**
+   * Answer the question how much room is left in the subscriptions (SRQ-QTP-008).
+   *
+   * The answer always holds every subscription: the ones whose room left cannot be read
+   * are named with their reason. The route never fails — a tool that asks for the room
+   * left of a machine gets the truth about it, even when the truth is that it is unknown.
+   */
+  private async answerLimits(response: ServerResponse): Promise<void> {
+    const config = this.dependencies.config()
+    const answer = await readLimits({
+      config: () => config,
+      subscriptionKey: this.dependencies.subscriptionKey ?? ((): undefined => undefined),
+      ...(this.dependencies.fetchImpl ? { fetchImpl: this.dependencies.fetchImpl } : {}),
+    })
+    this.answerJson(response, 200, answer)
+  }
+
+  /**
+   * Answer the question which models quotapus serves (SRQ-QTP-013).
+   *
+   * The answer holds the models of the configuration that serves at the moment of the
+   * question: a configuration that changed in the meantime changes the next answer, and a
+   * program that asks learns what quotapus serves now — not what it served when it started.
+   */
+  private answerModels(response: ServerResponse): void {
+    const models = this.dependencies.config().allowedModels
+    this.answerJson(response, 200, {
+      object: "list",
+      data: models.map((model) => ({ id: model, object: "model", owned_by: "quotapus" })),
+    })
+  }
+
+  /** Answer with a body of JSON. */
+  private answerJson(response: ServerResponse, status: number, body: unknown): void {
+    answerJson(response, status, body)
+  }
+}

@@ -1,0 +1,259 @@
+/**
+ * The room left in the subscriptions of the developer.
+ *
+ * The tool answers, for every window of every subscription, with the share that is left,
+ * the time of the next reset and the time when the values were read — or with the state
+ * "unknown" and the reason why it cannot know it (SRQ-QTP-008).
+ *
+ * The key of a subscription never leaves quotapus: the server asks the provider with it,
+ * and the answer of the tool carries the numbers of the room and nothing else.
+ */
+
+import type { QuotapusConfig } from "./config.js"
+import { readTokenPlan, type PlanWindow } from "./token-plan.js"
+
+/** The state of a subscription or of one of its windows. */
+export type LimitsState = "known" | "unknown"
+
+/** One window of a subscription: a period with a limit of its own. */
+export interface LimitsWindow {
+  /** The name of the window — the model and the period. */
+  readonly id: string
+  /** The model that the window belongs to. */
+  readonly model: string
+  /** The period of the window — `5h`, `week` or the name the provider gave. */
+  readonly window: string
+  readonly state: LimitsState
+  /** Why the window is unknown. */
+  readonly reason?: string
+  /** The tokens that were used in the window. */
+  readonly used?: number
+  /** The tokens that are left in the window. */
+  readonly left?: number
+  /** The tokens that the window holds in all. */
+  readonly total?: number
+  /** The share that is left — a number between 0 and 1. */
+  readonly shareLeft?: number
+  /** The time of the next reset of the window. */
+  readonly resetAt?: string
+  /** The status of the window, as the provider names it. */
+  readonly status?: number
+  /** The time when the values were read. */
+  readonly readAt: string
+}
+
+/** One subscription of the developer. */
+export interface LimitsSubscription {
+  /** The name of the subscription — the name of the provider. */
+  readonly id: string
+  /** The name that the developer knows the subscription by. */
+  readonly label: string
+  readonly state: LimitsState
+  /** Why the subscription is unknown. */
+  readonly reason?: string
+  /** A note about the subscription — the provider may report that its limit is reached. */
+  readonly note?: string
+  readonly windows: readonly LimitsWindow[]
+}
+
+/** The answer of the tool: the room left of every subscription. */
+export interface LimitsAnswer {
+  /** The time when the values were read. */
+  readonly readAt: string
+  readonly subscriptions: readonly LimitsSubscription[]
+}
+
+/**
+ * The subscriptions of the terms of quotapus.
+ *
+ * MiniMax is the only subscription with an API subscription: its provider reports the
+ * room left. Claude and Google are tracked — the developer pays for them, but their room
+ * left is not reported to a program of the machine.
+ */
+const TRACKED: readonly { readonly id: string; readonly label: string }[] = [
+  { id: "minimax", label: "MiniMax" },
+  { id: "claude", label: "Claude" },
+  { id: "google", label: "Google" },
+]
+
+/** The provider whose subscription reports the room left through a token plan. */
+const TOKEN_PLAN_PROVIDER = "minimax"
+
+/** What the reading of the room left needs. */
+export interface LimitsDependencies {
+  /** The configuration that serves now. */
+  readonly config: () => QuotapusConfig
+  /** The key of a subscription — undefined when its reference cannot be read. */
+  readonly subscriptionKey: (name: string) => string | undefined
+  /** The call to the provider — the tests give their own. */
+  readonly fetchImpl?: typeof fetch
+  /** The time of the reading — the tests give their own. */
+  readonly now?: () => Date
+}
+
+/**
+ * Read the room left of every subscription.
+ *
+ * The answer always holds every subscription: a subscription whose room left cannot be
+ * read is named with its reason, and the others are read as usual. A tool that answers
+ * only what it knows is a tool that hides what it does not know.
+ */
+export async function readLimits(dependencies: LimitsDependencies): Promise<LimitsAnswer> {
+  const config = dependencies.config()
+  const now = dependencies.now ?? ((): Date => new Date())
+  const readAt = now().toISOString()
+  const subscriptions: LimitsSubscription[] = []
+  for (const subscription of subscriptionsOf(config)) {
+    subscriptions.push(await readSubscription(subscription, config, dependencies, readAt))
+  }
+  return { readAt, subscriptions }
+}
+
+/**
+ * The subscriptions of the answer.
+ *
+ * The three of the terms come first — the developer knows them by name. A key in the
+ * configuration that names another subscription joins them: the subscriptions of the
+ * machine are a fact of the machine, and not a choice of the tool.
+ */
+function subscriptionsOf(config: QuotapusConfig): readonly { id: string; label: string }[] {
+  const found: { id: string; label: string }[] = TRACKED.map((entry) => ({ ...entry }))
+  for (const name of Object.keys(config.subscriptionKeys)) {
+    if (found.some((subscription) => subscription.id === name)) continue
+    found.push({ id: name, label: name })
+  }
+  return found
+}
+
+/**
+ * Read one subscription.
+ *
+ * A subscription without a token plan is unknown with the reason: the tool says what it
+ * cannot know, and it never guesses a number.
+ */
+async function readSubscription(
+  subscription: { readonly id: string; readonly label: string },
+  config: QuotapusConfig,
+  dependencies: LimitsDependencies,
+  readAt: string,
+): Promise<LimitsSubscription> {
+  const unknown = (reason: string): LimitsSubscription => ({
+    id: subscription.id,
+    label: subscription.label,
+    state: "unknown",
+    reason,
+    windows: [],
+  })
+
+  if (subscription.id !== TOKEN_PLAN_PROVIDER) {
+    return unknown(
+      `the subscription of ${subscription.label} is tracked, but its room left is not reported to a program of the machine: the provider of a tracked subscription reports no limit of a plan that a local tool may read`,
+    )
+  }
+  if (config.upstream.provider !== TOKEN_PLAN_PROVIDER) {
+    return unknown(
+      `the configuration points the upstream at "${config.upstream.provider}", so the address of the token plan of ${subscription.label} is not known`,
+    )
+  }
+  const key = dependencies.subscriptionKey(subscription.id)
+  if (!key) {
+    return unknown(`the key of the subscription of ${subscription.label} cannot be read`)
+  }
+
+  const answer = await callTokenPlan({
+    baseUrl: config.upstream.baseUrl,
+    providerKey: key,
+    timeoutSeconds: config.upstream.timeoutSeconds,
+    ...(dependencies.fetchImpl ? { fetchImpl: dependencies.fetchImpl } : {}),
+  })
+  if (!answer.ok) return unknown(answer.reason)
+
+  const plan = readTokenPlan(answer.body, readAt)
+  if (!plan.ok) return unknown(plan.reason)
+  return {
+    id: subscription.id,
+    label: subscription.label,
+    state: "known",
+    ...(plan.note ? { note: plan.note } : {}),
+    windows: windowsOf(plan.windows, readAt),
+  }
+}
+
+/**
+ * The windows of the plan, as the answer of the tool carries them.
+ *
+ * The time of the reading is the time of the whole answer: every window was read at the
+ * same moment, and the moment is what makes two readings comparable.
+ */
+function windowsOf(plan: readonly PlanWindow[], readAt: string): readonly LimitsWindow[] {
+  return plan.map((window) => ({
+    id: `${window.model}:${window.window}`,
+    model: window.model,
+    window: window.window,
+    state: window.reason ? "unknown" : "known",
+    ...(window.reason ? { reason: window.reason } : {}),
+    ...(window.left === undefined ? {} : { left: window.left }),
+    ...(window.total === undefined ? {} : { total: window.total }),
+    ...(window.used === undefined ? {} : { used: window.used }),
+    ...(window.shareLeft === undefined ? {} : { shareLeft: window.shareLeft }),
+    ...(window.resetAt === undefined ? {} : { resetAt: window.resetAt }),
+    ...(window.status === undefined ? {} : { status: window.status }),
+    readAt,
+  }))
+}
+
+/** The result of the call of the provider. */
+type CallResult =
+  | { readonly ok: true; readonly body: unknown }
+  | { readonly ok: false; readonly reason: string }
+
+/**
+ * Ask the provider for the token plan.
+ *
+ * The key goes into the header of the call and into nothing else: the answer of the
+ * provider never carries it, and the answer of the tool never carries it either.
+ */
+async function callTokenPlan(options: {
+  readonly baseUrl: string
+  readonly providerKey: string
+  readonly timeoutSeconds: number
+  readonly fetchImpl?: typeof fetch
+}): Promise<CallResult> {
+  const url = `${options.baseUrl.replace(/\/+$/, "")}/token_plan/remains`
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), Math.max(1, options.timeoutSeconds) * 1000)
+  try {
+    const response = await (options.fetchImpl ?? fetch)(url, {
+      method: "GET",
+      headers: { authorization: `Bearer ${options.providerKey}`, accept: "application/json" },
+      signal: controller.signal,
+    })
+    const text = await response.text()
+    if (!response.ok) return { ok: false, reason: reasonOfStatus(response.status) }
+    try {
+      return { ok: true, body: JSON.parse(text) as unknown }
+    } catch {
+      return { ok: false, reason: "the answer of the provider is not JSON" }
+    }
+  } catch (err) {
+    return { ok: false, reason: `the provider cannot be reached: ${messageOf(err)}` }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** The reason of a status of the provider. */
+function reasonOfStatus(status: number): string {
+  if (status === 401 || status === 403) {
+    return `the provider refused the key of the subscription (status ${status})`
+  }
+  if (status === 429) {
+    return `the provider reports that the limit of the subscription is reached (status ${status})`
+  }
+  return `the provider answered with the status ${status}`
+}
+
+/** The text of an error, without the stack. */
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}

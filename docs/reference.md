@@ -1,0 +1,181 @@
+<!-- generated: public-kit.docs-breadcrumb -->
+<p align="left">
+  <img src="../assets/icon.svg" alt="quotapus" width="28" height="28" align="absmiddle" />
+  &nbsp;&nbsp;
+  <a href="../README.md">README</a> &nbsp;/&nbsp; <a href="quickstart.md">Quickstart</a> &nbsp;/&nbsp; <strong>Technical Reference</strong> &nbsp;/&nbsp; <a href="../llms.txt"><code>llms.txt</code></a>
+</p>
+<!-- /generated -->
+
+# quotapus Technical Reference
+
+Complete CLI commands, loopback HTTP routes, hot-reloading JSON configuration, lockodile secret resolution, optional Pro extension seam, and structured `cmon-logging` archives for `@cmoniq/cmoniq-quotapus`.
+
+<!-- generated: public-kit.reference-jump -->
+> **Jump to:** [CLI Commands](#cli-commands) · [HTTP Routes](#http-routes) · [Configuration & Hot Reload](#configuration--hot-reload) · [Subscription Keys & Providers](#subscription-keys--providers) · [Running as a User Service](#running-as-a-user-service) · [Extension Seam & Structured Logs](#extension-seam--structured-logs)
+<!-- /generated -->
+
+---
+
+## CLI Commands
+
+```text
+quotapus <command> [options]
+```
+
+| Command | Flags | Description |
+| :--- | :--- | :--- |
+| `quotapus serve` | `[--config <path>]` | Start the loopback HTTP server (`127.0.0.1`), watch config for hot reloads, and load any installed extension |
+| `quotapus check` | `[--config <path>]` | Validate the JSON config and resolve the active provider's subscription key without starting the server |
+| `quotapus limits` | `[--config <path>] [--json]` | Query `GET /limits` on the running local gateway and print the report or JSON (`quotapus limits` never reads keys directly) |
+| `quotapus version` | — | Print the package version from `package.json` (`--version` also supported) |
+| `quotapus help` | — | Print root or command-level usage (`--help` / `-h` supported at every level) |
+
+### Config Path Resolution
+
+1. `--config <path>` (or `--config=<path>`)
+2. `$QUOTAPUS_CONFIG` environment variable
+3. `$XDG_CONFIG_HOME/quotapus/config.json` (defaults to `~/.config/quotapus/config.json`)
+
+### Exit Codes
+
+| Exit code | Meaning |
+| :--- | :--- |
+| `0` | Success (result on `stdout`, operational notes on `stderr`) |
+| `1` | Runtime refusal or failure (unreadable/invalid config, unreadable secret reference, gateway unreachable) |
+| `2` | Invalid CLI usage (unknown command or unknown flag) |
+
+---
+
+## HTTP Routes
+
+`quotapus serve` binds strictly to `127.0.0.1:<port>` (loopback only).
+
+| Route | Purpose |
+| :--- | :--- |
+| `POST /v1/chat/completions` | OpenAI-compatible chat completion proxy for direct tool calls; requires `model` in `allowedModels` and accepts an optional `caller` label for logs (legacy `tool` field is read as `caller`) |
+| `GET /v1/models` | Returns the OpenAI-style model list currently allowed by live configuration without calling any provider |
+| `GET /limits` | Returns the room left across every tracked subscription window (`shareLeft`, `resetAt`, `readAt`, `status`), or `state: "unknown"` with the explicit reason |
+| `GET /health` | Returns `200 OK` while the gateway is running |
+
+### Refusals and Upstream Errors
+
+Local guardrails refuse invalid requests **before** calling the upstream provider (`kind: "refused"`):
+
+- `model_not_allowed` — requested model is not listed in `allowedModels`
+- `bad_request` — request is missing `model` or is malformed
+- `tools_not_supported` — request carries `tools`, `functions`, or `tool_choice` (direct tool calls only)
+
+Upstream provider failures map to four explicit error kinds:
+
+| Error kind | HTTP status | Meaning |
+| :--- | :--- | :--- |
+| `limit_reached` | `429` | Provider reported quota exhausted (HTTP 429 or provider code `2056` inside HTTP 200) |
+| `upstream_unreachable` | `502` | Network failure or exceeded `upstream.timeoutSeconds` |
+| `upstream_refused` | `502` | Provider rejected the subscription key |
+| `bad_upstream_answer` | `502` | Upstream response did not conform to the expected protocol |
+
+---
+
+## Configuration & Hot Reload
+
+Schema of `~/.config/quotapus/config.json` (shipped template in `config/default.json`):
+
+```json
+{
+  "port": 8791,
+  "upstream": {
+    "baseUrl": "https://api.minimax.io/v1",
+    "provider": "minimax",
+    "timeoutSeconds": 120
+  },
+  "allowedModels": ["minimax-m3.1-flash"],
+  "subscriptionKeys": {
+    "minimax": "env://MINIMAX_API_KEY"
+  }
+}
+```
+
+| Field | Required | Description |
+| :--- | :--- | :--- |
+| `port` | Yes | Loopback TCP port (`1`–`65535`) |
+| `upstream.baseUrl` | Yes | OpenAI-compatible provider base URL (`http://` or `https://`) |
+| `upstream.provider` | Yes | Lowercase provider identifier matching a key in `subscriptionKeys` |
+| `upstream.timeoutSeconds` | No | Per-call upstream timeout in seconds (default `120`) |
+| `allowedModels` | Yes | Non-empty list of model names allowed through the gateway |
+| `subscriptionKeys` | Yes | Map of provider names to `@cmoniq/cmoniq-lockodile` secret references |
+| `batchRooms` | No | Optional per-subscription `fiveHourMax` (`(0, 1]`) and `room` group name used by **quotapus Pro** |
+
+- **Live reload:** `ConfigHolder` watches the config directory (200 ms debounce). Valid changes apply immediately to subsequent requests and update the served model list in `~/.config/cmoniq/cmoniq-tools.json`. Invalid reloads are logged as refusals while the previous valid configuration continues serving.
+- See [Served Models](served-models.md) for details on `GET /v1/models` and the `cmoniq-tools.json` registry fallback.
+
+---
+
+## Subscription Keys & Providers
+
+Only `quotapus serve` (and `quotapus check`) resolves secret references via `@cmoniq/cmoniq-lockodile`. Resolved values are placed solely in upstream `Authorization` headers and never written to HTTP responses, logs, or refusal messages.
+
+| Reference scheme | Source |
+| :--- | :--- |
+| `env://NAME` | Environment variable `NAME` |
+| `file://PATH` | Local file readable by owner only (mode `600`) |
+| `op://VAULT/ITEM/FIELD` | 1Password CLI (`op`) |
+| `sops://PATH#KEY` | SOPS-encrypted file |
+
+### Subscription Room Tracking (`GET /limits`)
+
+- **MiniMax:** Calls `GET {baseUrl}/token_plan/remains` with the resolved bearer token and parses `model_remains` for both 5-hour (`current_interval_*`) and weekly (`current_weekly_*`) windows (`shareLeft`, `resetAt`, `status`, plus `used`/`left`/`total` when count-limited). If an upstream response changes shape, the window becomes `unknown` with the discovered field names as diagnostic evidence.
+- **Non-API subscriptions (e.g., Claude, Google):** Reported explicitly as `state: "unknown"` with the reason so one opaque subscription never hides readable subscriptions.
+
+---
+
+## Running as a User Service
+
+On Linux workstations with `systemd --user`, you can run `quotapus serve` automatically with your login session:
+
+```ini
+[Unit]
+Description=quotapus - local subscription room and model gateway
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/env node /path/to/quotapus/dist/src/cli.js serve --config %h/.config/quotapus/config.json
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+```
+
+Run `quotapus check --config ~/.config/quotapus/config.json` before enabling or restarting the unit so broken config or unreadable secret references fail loudly up front.
+
+---
+
+## Extension Seam & Structured Logs
+
+### Optional Extension Seam (`QUOTAPUS_EXTENSION`)
+
+When `quotapus serve` starts, `loadQuotapusExtension()` checks for an optional extension exporting `createQuotapusExtension()`:
+
+- **Precedence:** explicit argument > `QUOTAPUS_EXTENSION` env var > `@cmoniq/cmoniq-quotapus-pro`.
+- **Silent absence:** if the package is not installed, Free Core runs cleanly with zero warnings or background loops.
+- **Explicit disable:** set `QUOTAPUS_EXTENSION=""` to skip extension loading even if installed.
+- **Broken extension:** logs `WARNING:` (`quotapus.extension.failed` or `quotapus.extension.invalid`) and continues serving in Free Core mode.
+
+### Structured Run Archives
+
+Every run writes correlated archives via `@cmoniq/cmoniq-logging` under `$CMON_LOG_DIR` or `~/.local/state/cmon-logging/quotapus/`:
+
+- **Per-call outcome lines:** `quotapus.call.answered`, `quotapus.call.refused`, and `quotapus.call.failed` include `caller`, `model`, `prompt_tokens`, `completion_tokens`, `status`, `reason`, and `duration_ms`.
+- **Lifecycle lines:** `quotapus.run.started`, `quotapus.config.read`, `quotapus.key.read`, `quotapus.extension.loaded`, and `quotapus.run.finished` (with `outcome`, `exit_code`, `duration_ms`, `warnings`, `errors`).
+- **Uniform refusals:** `REFUSED:` and `ERROR:` log at `ERROR` and exit non-zero; every refusal prints the verdict, the cause with concrete values, and the recovery command.
+
+<!-- generated: public-kit.docs-footer -->
+---
+
+<p align="center">
+  <a href="quickstart.md">&larr; Back to Quickstart</a> &nbsp;&middot;&nbsp; <a href="../README.md">README</a>
+  <br /><br />
+  <img src="../assets/cmoniq-wordmark.svg" alt="Cmoniq" height="20" />
+</p>
+<!-- /generated -->

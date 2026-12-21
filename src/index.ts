@@ -1,0 +1,53 @@
+/**
+ * The public surface of quotapus Free Core.
+ *
+ * Tools talk to quotapus over HTTP and take no runtime dependency on it. These exports
+ * support tests, inspection tools, and optional extensions such as quotapus Pro.
+ */
+
+export {
+  asksForUsage,
+  findLevel,
+  levelUsage,
+  resolveLevel,
+  unknownFlagOf,
+} from "./cli-levels.js"
+export type { LevelNode, ResolvedLevel } from "./cli-levels.js"
+export { asOneLine, unknownWordRefusal } from "./cli-refusals.js"
+export {
+  ConfigHolder,
+  DEFAULT_CONFIG_PATH,
+  DEFAULT_TIMEOUT_SECONDS,
+  RELOAD_DEBOUNCE_MS,
+  loadConfig,
+  parseConfig,
+} from "./config.js"
+export type { BatchRoomConfig, ConfigResult, QuotapusConfig, UpstreamConfig } from "./config.js"
+export {
+  DEFAULT_EXTENSION_PACKAGE,
+  loadQuotapusExtension,
+} from "./extension.js"
+export type {
+  QuotapusExtension,
+  QuotapusExtensionContext,
+  QuotapusExtensionFactory,
+} from "./extension.js"
+export { createSecretReader, SecretError } from "./secrets.js"
+export type { SecretReader } from "./secrets.js"
+export { callProvider } from "./upstream.js"
+export type { UpstreamCall, UpstreamErrorKind, UpstreamFailure, UpstreamOk, UpstreamResult } from "./upstream.js"
+export { closeLogger, createQuotapusLogger, getLogger, setLogger, startLogger } from "./logger.js"
+export { reportError, reportNote, reportRefusal, reportWarning } from "./output.js"
+export { readLimits } from "./limits.js"
+export type {
+  LimitsAnswer,
+  LimitsDependencies,
+  LimitsState,
+  LimitsSubscription,
+  LimitsWindow,
+} from "./limits.js"
+export { readTokenPlan } from "./token-plan.js"
+export type { PlanResult, PlanWindow } from "./token-plan.js"
+export { QuotapusServer } from "./server.js"
+export type { ServerDependencies } from "./server.js"
+export { readPackageVersion, VERSION } from "./version.js"
