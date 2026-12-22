@@ -9,16 +9,26 @@
 import {
   cmoniqToolsPath,
   readCmoniqToolsRegistry,
+  removeCmoniqToolEntry,
   upsertCmoniqToolEntry,
   type CmoniqToolEntry,
 } from "@cmoniq/cmoniq-config"
 import { getLogger } from "./logger.js"
 
 /** The name of quotapus in the registry of the tools of the machine. */
-const QUOTAPUS_TOOL = "quotapus"
+export const QUOTAPUS_TOOL = "quotapus"
 
 /** The package of quotapus on npm. */
 const QUOTAPUS_PACKAGE = "@cmoniq/cmoniq-quotapus"
+
+/**
+ * Remove the entry of quotapus from the registry of the tools of the machine.
+ *
+ * Every other tool of the registry stays as it is. Returns whether an entry was removed.
+ */
+export function unregisterQuotapus(env: NodeJS.ProcessEnv = process.env): boolean {
+  return removeCmoniqToolEntry(cmoniqToolsPath(env), QUOTAPUS_TOOL)
+}
 
 /**
  * Record the models that quotapus serves in its entry of the registry.

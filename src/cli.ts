@@ -35,6 +35,7 @@ import { printResult, reportError, reportNote, reportRefusal } from "./output.js
 import { serve } from "./serve-command.js"
 import { createSecretReader, type SecretReader } from "./secrets.js"
 import { readKey } from "./subscription-keys.js"
+import { uninstallCommand } from "./uninstall-command.js"
 import { VERSION } from "./version.js"
 
 /** The commands of the tool. */
@@ -46,6 +47,8 @@ const USAGE = [
   "  quotapus check [--config <path>]   tell whether the process could start",
   "  quotapus limits [--config <path>] [--json]",
   "                                     tell the room left in the subscriptions",
+  "  quotapus uninstall [--config <path>] [--purge] [--json]",
+  "                                     unregister quotapus from the machine",
   "",
   "the configuration of the process:",
   `  ${DEFAULT_CONFIG_PATH} (or the path of --config, or $QUOTAPUS_CONFIG)`,
@@ -77,6 +80,13 @@ const LEVELS: LevelNode = {
       summary: "tell the room left in the subscriptions",
       usage: "[--config <path>] [--json]",
       flags: ["--config", "--json"],
+      children: [],
+    },
+    {
+      name: "uninstall",
+      summary: "unregister quotapus from the machine",
+      usage: "[--config <path>] [--purge] [--json]",
+      flags: ["--config", "--purge", "--json"],
       children: [],
     },
     {
@@ -139,6 +149,9 @@ async function run(argv: string[]): Promise<number> {
   if (command === "version") {
     printResult(VERSION)
     return 0
+  }
+  if (command === "uninstall") {
+    return uninstallCommand(configPathOf(argv), rest)
   }
 
   reportNote("quotapus starts the command of the command line", "quotapus.run.started", { command })

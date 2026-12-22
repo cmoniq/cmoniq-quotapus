@@ -1,9 +1,11 @@
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { test } from "node:test"
+import { readCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
 import { loadQuotapusExtension } from "../src/extension.js"
-import { runCli } from "./helpers.js"
+import { runCli, scratch } from "./helpers.js"
 
 /**
  * The levels of the command line of quotapus — the tests of the rows SRQ-HRN-093 and
@@ -15,7 +17,15 @@ import { runCli } from "./helpers.js"
  */
 
 /** The levels of the command line of quotapus, with the word that names each of them. */
-const LEVELS: readonly (readonly string[])[] = [[], ["serve"], ["check"], ["limits"], ["help"], ["version"]]
+const LEVELS: readonly (readonly string[])[] = [
+  [],
+  ["serve"],
+  ["check"],
+  ["limits"],
+  ["uninstall"],
+  ["help"],
+  ["version"],
+]
 
 test("TST-HRN-093: every level of the command line prints its own usage and does nothing else", async () => {
   for (const level of LEVELS) {
@@ -56,7 +66,7 @@ test("TST-HRN-094: an unknown command is refused, named, and answered with the w
   if (!answer.stderr.includes("The way out:")) {
     throw new Error(`the refusal carries no way out: ${answer.stderr}`)
   }
-  for (const word of ["serve", "check", "limits"]) {
+  for (const word of ["serve", "check", "limits", "uninstall"]) {
     if (!answer.stderr.includes(word)) {
       throw new Error(`the refusal did not list the word ${word}: ${answer.stderr}`)
     }
@@ -110,4 +120,63 @@ test("quotapus version and --version report the version from package.json", asyn
 test("loadQuotapusExtension returns undefined when disabled or missing", async () => {
   assert.equal(await loadQuotapusExtension(""), undefined)
   assert.equal(await loadQuotapusExtension("@cmoniq/cmoniq-quotapus-nonexistent-ext"), undefined)
+})
+
+test("quotapus uninstall refuses unknown flags even after boolean flags", async () => {
+  const answer = await runCli(["uninstall", "--purge", "--bogus"])
+  assert.equal(answer.code, 2)
+  assert.match(answer.stderr, /^REFUSED:/)
+  assert.match(answer.stderr, /unknown flag: --bogus/)
+  assert.match(answer.stderr, /flags of this level: --config, --purge, --json/)
+})
+
+test("quotapus uninstall removes only the quotapus registry entry and keeps config unless --purge", async () => {
+  const registryPath = join(scratch, "uninstall-registry.json")
+  const configPath = join(scratch, "uninstall-config.json")
+  writeFileSync(
+    registryPath,
+    JSON.stringify({
+      version: 1,
+      tools: {
+        quotapus: { package: "@cmoniq/cmoniq-quotapus", enabled: true, models: ["MiniMax-M4"] },
+        "other-tool": { package: "@cmoniq/cmoniq-other", enabled: true },
+      },
+    }),
+  )
+  writeFileSync(configPath, "{}")
+
+  const keepRun = await runCli(["uninstall", "--config", configPath, "--json"], {
+    CMONIQ_TOOLS_FILE: registryPath,
+  })
+  assert.equal(keepRun.code, 0, keepRun.stderr)
+  const keepReport = JSON.parse(keepRun.stdout) as {
+    ok: boolean
+    registryRemoved: boolean
+    kept: string[]
+    purged: string[]
+  }
+  assert.equal(keepReport.ok, true)
+  assert.equal(keepReport.registryRemoved, true)
+  assert.deepEqual(keepReport.kept, [configPath])
+  assert.deepEqual(keepReport.purged, [])
+  assert.equal(existsSync(configPath), true)
+  const afterKeep = readCmoniqToolsRegistry(registryPath)
+  assert.equal(afterKeep.tools["quotapus"], undefined)
+  assert.deepEqual(afterKeep.tools["other-tool"], { package: "@cmoniq/cmoniq-other", enabled: true })
+
+  const purgeRun = await runCli(["uninstall", "--config", configPath, "--purge", "--json"], {
+    CMONIQ_TOOLS_FILE: registryPath,
+  })
+  assert.equal(purgeRun.code, 0, purgeRun.stderr)
+  const purgeReport = JSON.parse(purgeRun.stdout) as {
+    ok: boolean
+    registryRemoved: boolean
+    kept: string[]
+    purged: string[]
+  }
+  assert.equal(purgeReport.ok, true)
+  assert.equal(purgeReport.registryRemoved, false)
+  assert.deepEqual(purgeReport.kept, [])
+  assert.deepEqual(purgeReport.purged, [configPath])
+  assert.equal(existsSync(configPath), false)
 })

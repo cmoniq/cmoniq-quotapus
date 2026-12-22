@@ -27,6 +27,7 @@ quotapus <command> [options]
 | `quotapus serve` | `[--config <path>]` | Start the loopback HTTP server (`127.0.0.1`), watch config for hot reloads, and load any installed extension |
 | `quotapus check` | `[--config <path>]` | Validate the JSON config and resolve the active provider's subscription key without starting the server |
 | `quotapus limits` | `[--config <path>] [--json]` | Query `GET /limits` on the running local gateway and print the report or JSON (`quotapus limits` never reads keys directly) |
+| `quotapus uninstall` | `[--config <path>] [--purge] [--json]` | Unregister `tools.quotapus` from `cmoniq-tools.json` while keeping `config.json` and log archives intact unless `--purge` is passed |
 | `quotapus version` | — | Print the package version from `package.json` (`--version` also supported) |
 | `quotapus help` | — | Print root or command-level usage (`--help` / `-h` supported at every level) |
 

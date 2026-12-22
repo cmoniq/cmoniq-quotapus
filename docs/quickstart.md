@@ -115,11 +115,14 @@ When `@cmoniq/cmoniq-quotapus-pro` is installed alongside Free Core, `quotapus s
 ## Clean Uninstall
 
 ```bash
-# Stop quotapus serve (or your systemd user unit), then uninstall the CLI
+# 1. Stop quotapus serve (or your systemd user unit), then unregister quotapus
+quotapus uninstall
+
+# 2. Remove the global CLI package
 npm uninstall -g @cmoniq/cmoniq-quotapus
 ```
 
-Your `~/.config/quotapus/config.json` and log archives under `~/.local/state/cmon-logging/quotapus/` remain untouched unless you delete them manually.
+`quotapus uninstall` removes the `tools.quotapus` entry from `~/.config/cmoniq/cmoniq-tools.json` while keeping `~/.config/quotapus/config.json` and log archives under `~/.local/state/cmon-logging/quotapus/` intact. Pass `quotapus uninstall --purge` if you also want to delete `config.json`.
 
 <!-- generated: public-kit.docs-footer -->
 ---

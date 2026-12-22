@@ -93,17 +93,22 @@ export function levelUsage(tool: string, path: readonly string[], level: LevelNo
   return lines.join("\n")
 }
 
+/** The flags of quotapus that take a following argument when written without `=`. */
+const VALUE_FLAGS: readonly string[] = ["--config"]
+
 /**
  * The first flag of the arguments that the level does not know.
  *
- * The value of a flag is not a flag: a word that follows a flag belongs to it.
+ * The value of a value-taking flag is not a flag: a word that follows `--config` belongs to it.
  */
 export function unknownFlagOf(level: LevelNode, args: readonly string[]): string | undefined {
   for (let index = 0; index < args.length; index += 1) {
     const word = args[index]
-    if (!word?.startsWith("--")) continue
-    if (!level.flags.includes(word)) return word
-    index += 1
+    if (!word?.startsWith("-")) continue
+    const separator = word.indexOf("=")
+    const flag = separator === -1 ? word : word.slice(0, separator)
+    if (!level.flags.includes(flag)) return flag
+    if (separator === -1 && VALUE_FLAGS.includes(flag)) index += 1
   }
   return undefined
 }
