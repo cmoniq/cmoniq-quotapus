@@ -2,6 +2,21 @@
 
 All notable changes to `@cmoniq/cmoniq-quotapus` are documented in this file.
 
+## 0.3.1 - 2026-12-22
+
+### changed
+
+- parse and validate explicit batchRooms windowOrder option (SRQ-QTP-012, SRQ-QTP-007)
+- ship verbatim FSL-1.1-ALv2 LICENSE (SRQ-HRN-116)
+
+### quality
+
+- reject a failure of the provider that quotapus does not know (SRQ-QTP-003)
+
+### Documentation
+
+- document batchRooms windowOrder option in reference.md (SRQ-QTP-012)
+
 ## 0.3.0 - 2026-12-22
 
 ### Added
