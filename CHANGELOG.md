@@ -2,6 +2,21 @@
 
 All notable changes to `@cmoniq/cmoniq-quotapus` are documented in this file.
 
+## 0.4.0 - 2026-12-22
+
+### Added
+
+- Add `init`, `update`, and `doctor` lifecycle commands with deterministic `--json` output and safe defaults.
+- Ship bundled `use-quotapus` skill delivery via `@cmoniq/cmoniq-rizzler` across lifecycle commands and ship the compiled `install-quotapus` bootstrap skill.
+
+### Changed
+
+- Relicense `@cmoniq/cmoniq-quotapus` from FSL-1.1-ALv2 to Apache-2.0, update package `homepage` to `https://cmoniq.eu/#tool-quotapus`, add thin GitHub Actions CI workflow and live npm/CI badges, and require `@cmoniq/cmoniq-config` `^0.4.0` and `@cmoniq/cmoniq-rizzler` `^0.2.0`.
+
+### Documentation
+
+- Document lifecycle commands, bundled skill delivery, aligned Clean Uninstall instructions, and an embedded architecture diagram across `README.md`, `docs/quickstart.md`, `docs/reference.md`, and `llms.txt`.
+
 ## 0.3.1 - 2026-12-22
 
 ### changed
