@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "theme": "ligne-claire",
+  "title": "quotapus Governed Local Gateway",
+  "subtitle": "Centralizing subscription keys, model allowlists, and live 5-hour/weekly room",
+  "ariaLabel": "Before quotapus: scattered API keys and blind rate limits vs. After quotapus: one loopback gateway with lockodile keys and live subscription room",
+  "footer": {
+    "label": "Loopback 127.0.0.1",
+    "detail": "Zero-dependency HTTP callers · graceful fallback when stopped",
+    "accent": "teal"
+  },
+  "archetype": "before-after",
+  "before": {
+    "badge": "WITHOUT QUOTAPUS",
+    "title": "Scattered Keys & Blind Limits",
+    "items": [
+      "Raw API keys copied across developer tools",
+      "Unapproved models called without an allowlist",
+      "Weekly room expires unused or hits 429 blind"
+    ],
+    "metric": "Multiple keys · zero room visibility",
+    "accent": "coral"
+  },
+  "after": {
+    "badge": "WITH QUOTAPUS",
+    "title": "One Governed Loopback Gateway",
+    "items": [
+      "Keys stay only in quotapus via lockodile",
+      "127.0.0.1 allowlist with hot-reloading config",
+      "Live 5-hour & weekly room via GET /limits"
+    ],
+    "metric": "1 local process · structured usage logs",
+    "accent": "emerald"
+  },
+  "bridgeLabel": "quotapus"
+}

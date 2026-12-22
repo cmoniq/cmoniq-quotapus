@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 376" width="920" height="376" role="img" aria-label="Before quotapus: scattered API keys and blind rate limits vs. After quotapus: one loopback gateway with lockodile keys and live subscription room">
+  <defs>
+    <pattern id="kd-bg-pat" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="3.5" cy="3.5" r="1.2" fill="rgba(244, 238, 225, 0.06)" />
+    </pattern>
+    <linearGradient id="kd-spectrum" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2563EB" />
+      <stop offset="50%" stop-color="#0EB39C" />
+      <stop offset="100%" stop-color="#22D399" />
+    </linearGradient>
+    <marker id="kd-arrow-cobalt" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#2563EB" />
+    </marker>
+    <marker id="kd-arrow-cobalt-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1 L 1 5 L 9 9 z" fill="#2563EB" />
+    </marker>
+    <marker id="kd-arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#0EB39C" />
+    </marker>
+    <marker id="kd-arrow-teal-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1 L 1 5 L 9 9 z" fill="#0EB39C" />
+    </marker>
+    <marker id="kd-arrow-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#22D399" />
+    </marker>
+    <marker id="kd-arrow-emerald-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1 L 1 5 L 9 9 z" fill="#22D399" />
+    </marker>
+    <marker id="kd-arrow-ocean" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#6AA9DC" />
+    </marker>
+    <marker id="kd-arrow-ocean-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1 L 1 5 L 9 9 z" fill="#6AA9DC" />
+    </marker>
+    <marker id="kd-arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#D1A662" />
+    </marker>
+    <marker id="kd-arrow-amber-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1 L 1 5 L 9 9 z" fill="#D1A662" />
+    </marker>
+    <marker id="kd-arrow-coral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#F07A6E" />
+    </marker>
+    <marker id="kd-arrow-coral-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1 L 1 5 L 9 9 z" fill="#F07A6E" />
+    </marker>
+    <marker id="kd-arrow-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#C2ADE8" />
+    </marker>
+    <marker id="kd-arrow-violet-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1 L 1 5 L 9 9 z" fill="#C2ADE8" />
+    </marker>
+    <marker id="kd-arrow-neutral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#544E44" />
+    </marker>
+    <marker id="kd-arrow-neutral-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 9 1 L 1 5 L 9 9 z" fill="#544E44" />
+    </marker>
+  </defs>
+  <rect x="8" y="9" width="904" height="360" rx="18" fill="#0B0A09" />
+  <rect x="3" y="3" width="904" height="360" rx="18" fill="#1C1A18" stroke="#0B0A09" stroke-width="3" />
+  <rect x="6" y="14" width="898" height="346" rx="14" fill="url(#kd-bg-pat)" />
+  <path d="M 21 4.5 H 889 Q 905.5 4.5 905.5 21 V 14 H 4.5 V 21 Q 4.5 4.5 21 4.5 Z" fill="url(#kd-spectrum)" />
+  <line x1="4.5" y1="14" x2="905.5" y2="14" stroke="#0B0A09" stroke-width="2.2" />
+  <text x="28" y="44" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="19" font-weight="700" fill="#F4EEE1">quotapus Governed Local Gateway</text>
+  <text x="28" y="64" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="12.5" font-weight="500" fill="#B0A899">Centralizing subscription keys, model allowlists, and live 5-hour/weekly room</text>
+  <rect x="32" y="99" width="392" height="200" rx="14" fill="#0B0A09" />
+  <rect x="28" y="94" width="392" height="200" rx="14" fill="#24211D" stroke="#F07A6E" stroke-width="2.2" />
+  <rect x="31" y="97" width="386" height="194" rx="11" fill="none" stroke="rgba(244, 238, 225, 0.10)" stroke-width="1" />
+  <circle cx="48" cy="116" r="5" fill="#F07A6E" />
+  <text x="60" y="120" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="0.8" fill="#F07A6E">WITHOUT QUOTAPUS</text>
+  <text x="44" y="146" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="700" fill="#F4EEE1">Scattered Keys &amp; Blind Limits</text>
+  <rect x="44" y="164" width="360" height="24" rx="6" fill="#1C1A18" stroke="#0B0A09" stroke-width="1.1" />
+  <circle cx="56" cy="176" r="3.2" fill="#F07A6E" />
+  <text x="66" y="180" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" font-weight="600" fill="#F4EEE1">Raw API keys copied across developer tools</text>
+  <rect x="44" y="194" width="360" height="24" rx="6" fill="#1C1A18" stroke="#0B0A09" stroke-width="1.1" />
+  <circle cx="56" cy="206" r="3.2" fill="#F07A6E" />
+  <text x="66" y="210" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" font-weight="600" fill="#F4EEE1">Unapproved models called without an allowlist</text>
+  <rect x="44" y="224" width="360" height="24" rx="6" fill="#1C1A18" stroke="#0B0A09" stroke-width="1.1" />
+  <circle cx="56" cy="236" r="3.2" fill="#F07A6E" />
+  <text x="66" y="240" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" font-weight="600" fill="#F4EEE1">Weekly room expires unused or hits 429 blind</text>
+  <text x="44" y="276" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#F07A6E">Multiple keys · zero room visibility</text>
+  <rect x="504" y="99" width="392" height="200" rx="14" fill="#0B0A09" />
+  <rect x="500" y="94" width="392" height="200" rx="14" fill="#24211D" stroke="#22D399" stroke-width="2.2" />
+  <rect x="503" y="97" width="386" height="194" rx="11" fill="none" stroke="rgba(244, 238, 225, 0.10)" stroke-width="1" />
+  <circle cx="520" cy="116" r="5" fill="#22D399" />
+  <text x="532" y="120" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" letter-spacing="0.8" fill="#22D399">WITH QUOTAPUS</text>
+  <text x="516" y="146" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="17" font-weight="700" fill="#F4EEE1">One Governed Loopback Gateway</text>
+  <rect x="516" y="164" width="360" height="24" rx="6" fill="#1C1A18" stroke="#0B0A09" stroke-width="1.1" />
+  <circle cx="528" cy="176" r="3.2" fill="#22D399" />
+  <text x="538" y="180" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" font-weight="600" fill="#F4EEE1">Keys stay only in quotapus via lockodile</text>
+  <rect x="516" y="194" width="360" height="24" rx="6" fill="#1C1A18" stroke="#0B0A09" stroke-width="1.1" />
+  <circle cx="528" cy="206" r="3.2" fill="#22D399" />
+  <text x="538" y="210" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" font-weight="600" fill="#F4EEE1">127.0.0.1 allowlist with hot-reloading config</text>
+  <rect x="516" y="224" width="360" height="24" rx="6" fill="#1C1A18" stroke="#0B0A09" stroke-width="1.1" />
+  <circle cx="528" cy="236" r="3.2" fill="#22D399" />
+  <text x="538" y="240" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" font-weight="600" fill="#F4EEE1">Live 5-hour &amp; weekly room via GET /limits</text>
+  <text x="516" y="276" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#22D399">1 local process · structured usage logs</text>
+  <line x1="428" y1="194" x2="490" y2="194" stroke="#22D399" stroke-width="2.6" marker-end="url(#kd-arrow-emerald)" />
+  <text x="460" y="182" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#968E80">quotapus</text>
+  <rect x="154" y="316" width="620" height="38" rx="10" fill="#0B0A09" />
+  <rect x="150" y="312" width="620" height="38" rx="10" fill="#24211D" stroke="#0EB39C" stroke-width="1.8" />
+  <circle cx="168" cy="331" r="4.5" fill="#0EB39C" />
+  <text x="180" y="335.5" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif" font-size="13" font-weight="700" fill="#F4EEE1">Loopback 127.0.0.1</text>
+  <text x="754" y="335.5" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#B0A899">Zero-dependency HTTP callers · graceful fallback when stopped</text>
+</svg>

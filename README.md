@@ -39,6 +39,11 @@
 - **Surface** — `quotapus serve [--config <path>]` · `quotapus check [--config <path>]` · `quotapus limits [--config <path>] [--json]` · `quotapus uninstall [--config <path>] [--purge] [--json]` · `quotapus version` / `help` · `POST /v1/chat/completions` · `GET /v1/models` · `GET /limits` · `GET /health` → [Interface Surface](#interface-surface)
 <!-- /generated -->
 
+<!-- diagram-spec: ./assets/architecture.json -->
+<p align="center">
+  <img src="./assets/architecture.svg" alt="Before quotapus: scattered API keys and blind rate limits vs. After quotapus: one loopback gateway with lockodile keys and live subscription room" width="840" />
+</p>
+
 ```text
 WITHOUT quotapus — guessing your limits while keys scatter across tools:
   tool A holds raw API key -> calls unapproved model -> weekly room expires unused or hits 429 blind
