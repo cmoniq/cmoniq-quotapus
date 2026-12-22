@@ -19,7 +19,7 @@ import { getLogger } from "./logger.js"
 export const QUOTAPUS_TOOL = "quotapus"
 
 /** The package of quotapus on npm. */
-const QUOTAPUS_PACKAGE = "@cmoniq/cmoniq-quotapus"
+export const QUOTAPUS_PACKAGE = "@cmoniq/cmoniq-quotapus"
 
 /**
  * Remove the entry of quotapus from the registry of the tools of the machine.

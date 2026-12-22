@@ -27,25 +27,12 @@ When helper scripts and engineering tools hold their own provider keys and call 
 Requires **Node.js >= 22**.
 
 ```bash
-# 1. Install globally
+# 1. Install globally and initialize starter config + registry entry
 npm install -g @cmoniq/cmoniq-quotapus
+quotapus init --yes
 
-# 2. Create ~/.config/quotapus/config.json
-mkdir -p ~/.config/quotapus
-cat > ~/.config/quotapus/config.json <<'EOF'
-{
-  "port": 8791,
-  "upstream": {
-    "baseUrl": "https://api.minimax.io/v1",
-    "provider": "minimax",
-    "timeoutSeconds": 120
-  },
-  "allowedModels": ["minimax-m3.1-flash"],
-  "subscriptionKeys": {
-    "minimax": "env://MINIMAX_API_KEY"
-  }
-}
-EOF
+# 2. Verify config, secret reference, and tools registry
+quotapus doctor --json
 
 # 3. Validate config and key resolution (fails loudly with the exact cause if anything is wrong)
 quotapus check --config ~/.config/quotapus/config.json

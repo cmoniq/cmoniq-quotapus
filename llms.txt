@@ -10,6 +10,9 @@ Local loopback (`127.0.0.1`) OpenAI-compatible gateway and subscription-room rep
 - [Technical Reference](docs/reference.md): Complete CLI commands and flags, HTTP routes (`/v1/chat/completions`, `/v1/models`, `/limits`, `/health`), hot-reloading JSON config, lockodile secret schemes, `systemd --user` setup, extension seam, and structured logs.
 
 ## Core Commands
+- `quotapus init [--config <path>] [--yes] [--force] [--json]`
+- `quotapus update [--config <path>] [--json]`
+- `quotapus doctor [--config <path>] [--json]`
 - `quotapus serve [--config <path>]`
 - `quotapus check [--config <path>]`
 - `quotapus limits [--config <path>] [--json]`

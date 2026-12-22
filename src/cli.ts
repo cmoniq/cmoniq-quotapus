@@ -30,6 +30,7 @@ import {
 import { configRefusal, keyRefusal, startRefusal, unknownWordRefusal } from "./cli-refusals.js"
 import { DEFAULT_CONFIG_PATH, loadConfig } from "./config.js"
 import { closeLogger, startLogger } from "./logger.js"
+import { defaultQuotapusConfigPath, runLifecycleCommand } from "./lifecycle-commands.js"
 import { showLimits } from "./limits-command.js"
 import { printResult, reportError, reportNote, reportRefusal } from "./output.js"
 import { serve } from "./serve-command.js"
@@ -47,6 +48,12 @@ const USAGE = [
   "  quotapus check [--config <path>]   tell whether the process could start",
   "  quotapus limits [--config <path>] [--json]",
   "                                     tell the room left in the subscriptions",
+  "  quotapus init [--config <path>] [--yes] [--force] [--json]",
+  "                                     write starter config and register quotapus on the machine",
+  "  quotapus update [--config <path>] [--json]",
+  "                                     refresh quotapus registry entry from the active config",
+  "  quotapus doctor [--config <path>] [--json]",
+  "                                     check config, secret reference, and tools registry",
   "  quotapus uninstall [--config <path>] [--purge] [--json]",
   "                                     unregister quotapus from the machine",
   "",
@@ -78,6 +85,27 @@ const LEVELS: LevelNode = {
     {
       name: "limits",
       summary: "tell the room left in the subscriptions",
+      usage: "[--config <path>] [--json]",
+      flags: ["--config", "--json"],
+      children: [],
+    },
+    {
+      name: "init",
+      summary: "write starter config and register quotapus on the machine",
+      usage: "[--config <path>] [--yes] [--force] [--json]",
+      flags: ["--config", "--yes", "--force", "--json"],
+      children: [],
+    },
+    {
+      name: "update",
+      summary: "refresh quotapus registry entry from the active config",
+      usage: "[--config <path>] [--json]",
+      flags: ["--config", "--json"],
+      children: [],
+    },
+    {
+      name: "doctor",
+      summary: "check config, secret reference, and tools registry",
       usage: "[--config <path>] [--json]",
       flags: ["--config", "--json"],
       children: [],
@@ -150,6 +178,9 @@ async function run(argv: string[]): Promise<number> {
     printResult(VERSION)
     return 0
   }
+  if (command === "init" || command === "update" || command === "doctor") {
+    return runLifecycleCommand(command, configPathOf(argv), rest)
+  }
   if (command === "uninstall") {
     return uninstallCommand(configPathOf(argv), rest)
   }
@@ -198,13 +229,12 @@ async function run(argv: string[]): Promise<number> {
 
 /** The path of the configuration: the argument, the environment or the default. */
 function configPathOf(argv: string[]): string {
-  const fromEnv = process.env.QUOTAPUS_CONFIG
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]
     if (argument === "--config" && argv[index + 1]) return argv[index + 1] as string
     if (argument?.startsWith("--config=")) return argument.slice("--config=".length)
   }
-  return fromEnv ?? DEFAULT_CONFIG_PATH
+  return defaultQuotapusConfigPath(process.env)
 }
 
 /** The reason of a failure, as a text. */
