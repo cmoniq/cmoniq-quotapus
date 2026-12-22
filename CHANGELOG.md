@@ -2,6 +2,16 @@
 
 All notable changes to `@cmoniq/cmoniq-quotapus` are documented in this file.
 
+## 0.3.0 - 2026-12-22
+
+### Added
+
+- Add `quotapus uninstall` (`[--config <path>] [--purge] [--json]`) to unregister `tools.quotapus` from `cmoniq-tools.json` while keeping `config.json` and log archives intact unless `--purge` is passed.
+
+### Documentation
+
+- Document `quotapus uninstall` in `README.md`, `docs/quickstart.md`, `docs/reference.md`, and `llms.txt`.
+
 ## 0.2.0 - 2026-12-21
 
 ### Added
