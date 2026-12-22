@@ -10,7 +10,7 @@
 <p align="center"><strong>Stop wasting paid AI subscription room before the reset — track every 5-hour and weekly window live, govern every tool's model calls through one local gateway, and schedule unused room with Pro.</strong></p>
 
 <p align="center">
-  <img src="./assets/badges.svg" alt="FSL-1.1-ALv2 · Node.js >= 20 · Loopback Only · lockodile Keys" width="618" />
+  <img src="./assets/badges.svg" alt="FSL-1.1-ALv2 · Node.js >= 22 · Loopback Only · lockodile Keys" width="618" />
 </p>
 
 <p align="center">
@@ -91,7 +91,7 @@ tracehound summary --program quotapus --json
 
 ## Get Started
 
-Requires **Node.js >= 20**.
+Requires **Node.js >= 22**.
 
 ```bash
 npm install -g @cmoniq/cmoniq-quotapus                          # 1. Install quotapus globally

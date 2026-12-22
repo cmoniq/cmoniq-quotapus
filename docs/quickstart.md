@@ -24,7 +24,7 @@ When helper scripts and engineering tools hold their own provider keys and call 
 
 ## 5-Minute Install
 
-Requires **Node.js >= 20**.
+Requires **Node.js >= 22**.
 
 ```bash
 # 1. Install globally
