@@ -1,6 +1,6 @@
 # @cmoniq/cmoniq-quotapus
 
-> Stop wasting paid AI subscription room before the reset — track every 5-hour and weekly window live, govern every tool's model calls through one local gateway, and schedule unused room with Pro.
+> Stop wasting paid AI subscription room before the reset — track every 5-hour and weekly window live, govern every tool's model calls through one local gateway, and schedule unused room with Pro (coming soon).
 
 Local loopback (`127.0.0.1`) OpenAI-compatible gateway and subscription-room reporter for AI coding tools outside of agent sessions. Resolves subscription keys via `@cmoniq/cmoniq-lockodile` so callers never hold raw secrets, hot-reloads allowed models from JSON config, logs structured per-call outcomes via `@cmoniq/cmoniq-logging`, and supports an optional extension seam for quotapus Pro room-plan scheduling.
 
