@@ -10,7 +10,7 @@
 <p align="center"><strong>Stop wasting paid AI subscription room before the reset — track every 5-hour and weekly window live, govern every tool's model calls through one local gateway, and schedule unused room with Pro (coming soon).</strong></p>
 
 <p align="center">
-  <img src="./assets/badges.svg" alt="FSL-1.1-ALv2 · Node.js >= 22 · Loopback Only · lockodile Keys" width="618" />
+  <img src="./assets/badges.svg" alt="Apache-2.0 · Node.js >= 22 · Loopback Only · lockodile Keys" width="602" />
 </p>
 
 <p align="center">
@@ -116,7 +116,7 @@ quotapus limits --json                                          # 4. Inspect liv
 
 ## Free Core vs. quotapus Pro
 
-- **Free Core (`@cmoniq/cmoniq-quotapus`, `FSL-1.1-ALv2`):** Live subscription room reporting (`GET /limits`, `quotapus limits`), loopback OpenAI-compatible gateway (`POST /v1/chat/completions`, `GET /v1/models`, `GET /health`), hot-reloading allowlist config, lockodile secret isolation, and structured `cmon-logging` archives.
+- **Free Core (`@cmoniq/cmoniq-quotapus`, `Apache-2.0`):** Live subscription room reporting (`GET /limits`, `quotapus limits`), loopback OpenAI-compatible gateway (`POST /v1/chat/completions`, `GET /v1/models`, `GET /health`), hot-reloading allowlist config, lockodile secret isolation, and structured `cmon-logging` archives.
 - **quotapus Pro (commercial extension, standalone or via Cmoniq Pro):** Plugs into `quotapus serve`'s optional extension seam (`@cmoniq/cmoniq-quotapus-pro`) to compute 15-minute activity-aware room plans that spend expiring surplus before the weekly reset and unlocks unattended overnight batch execution with `taskybara`. Free Core runs cleanly on its own with zero background nagging.
 
 <!-- generated: public-kit.readme-footer -->
@@ -131,7 +131,7 @@ quotapus limits --json                                          # 4. Inspect liv
 ## License
 
 > [!NOTE]
-> Licensed under **Functional Source License 1.1 (`FSL-1.1-ALv2`)** — 100% readable source running locally on your machine, free for personal and internal work use, converting automatically to Apache-2.0 two years after each release.
+> Licensed under **Apache License 2.0 (`Apache-2.0`)** — free, local, open source software running on your machine.
 
 ---
 
