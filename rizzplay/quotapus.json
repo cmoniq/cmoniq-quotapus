@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "tool": "quotapus",
+  "version": "0.1.0",
+  "sourceRizzdeck": "rizzdeck/rizzdeck.json",
+  "inputHash": "270bb2e7c077e84988c21bc9612c809da992e4f5b1cb72ec06d36e63887438c7",
+  "readOnly": true,
+  "skills": [
+    {
+      "id": "use-quotapus",
+      "title": "Using `quotapus`",
+      "description": "Operate the quotapus loopback model gateway and subscription-room tracker via its CLI: initialize, update, diagnose, and uninstall the installation, validate config and lockodile secret references with check, inspect live subscription room with limits, and serve allowed models on loopback.",
+      "license": "Apache-2.0",
+      "always": false,
+      "priority": "normal",
+      "triggers": [
+        {
+          "tools": [
+            "quotapus"
+          ]
+        },
+        {
+          "promptMatches": "\\bquotapus\\b|subscription\\s+room|allowedModels|token_plan/remains"
+        }
+      ],
+      "emphasis": [],
+      "forms": {
+        "full": "# Using `quotapus`\n\n## What `quotapus` is\n\n`quotapus` is a local loopback (`127.0.0.1:8791`) OpenAI-compatible model gateway and subscription-room tracker for engineering tools running outside interactive agent sessions. It holds subscription key references (`env://`, `file://`, `op://`, `sops://`) through `@cmoniq/cmoniq-lockodile`, enforces an `allowedModels` allowlist, reports remaining 5-hour and weekly subscription room, and logs structured per-call outcomes through `@cmoniq/cmoniq-logging`.\n\n## Lifecycle commands\n\nPass `--json` to lifecycle commands when running from an agent so machine-readable JSON stays on `stdout` and diagnostics stay on `stderr`.\n\n```bash\nquotapus init [--config <path>] [--yes] [--force] [--json]\nquotapus update [--config <path>] [--json]\nquotapus doctor [--config <path>] [--json]\nquotapus uninstall [--config <path>] [--purge] [--json]\n```\n\n- **`init`**: without `--yes`, refuses safely (exit `1`) and prints the exact `wayOut` command without modifying disk. With `--yes`, writes the starter `config.json` (preserving an existing file unless `--force` is passed), registers `tools.quotapus` in `~/.config/cmoniq/cmoniq-tools.json`, and installs bundled skills through `rizzler`.\n- **`update`**: validates the active `config.json`, refreshes `tools.quotapus` (including served `models`) in `cmoniq-tools.json`, and refreshes installed skills without overwriting `config.json`.\n- **`doctor`**: read-only diagnostic check covering `config`, `secret` (active provider key resolution), `registry`, and `skills` drift. Exits `1` when any check fails and gives the exact `remediation` command.\n- **`uninstall`**: removes rizzler-managed skills and rizzplays, unregisters `tools.quotapus` from `cmoniq-tools.json`, and leaves `config.json` and log archives untouched unless `--purge` is passed (which also deletes `config.json`).\n\n## Serving, checking, and inspecting limits\n\n```bash\nquotapus serve [--config <path>]\nquotapus check [--config <path>]\nquotapus limits [--config <path>] [--json]\n```\n\n- **`serve`**: starts the loopback HTTP gateway on `127.0.0.1:<port>`, watches `config.json` for hot reloads (200 ms debounce), syncs served models to `cmoniq-tools.json`, and loads any installed Pro extension unless `QUOTAPUS_EXTENSION=\"\"` is set.\n- **`check`**: validates `config.json` and verifies that the active provider's secret reference resolves without starting the server or printing the secret value.\n- **`limits`**: queries `GET /limits` on the running local gateway to report each tracked subscription window (`shareLeft`, `resetAt`, `readAt`, `status`) or `state: \"unknown\"` with its reason. `quotapus limits` never reads subscription keys directly.\n\nExit codes: `0` on success, `1` on config/secret refusal, failing `doctor` check, or unreachable gateway, and `2` on unknown command or flag.\n\n## Configuration, secrets, and HTTP surface\n\nConfig path resolution order: `--config <path>` → `QUOTAPUS_CONFIG` → `~/.config/quotapus/config.json`.\n\n- **Loopback HTTP routes**: `POST /v1/chat/completions` (enforces `allowedModels`; refuses `tools`/`functions`/`tool_choice`), `GET /v1/models` (live allowed model list without calling upstream), `GET /limits`, and `GET /health`.\n- **Secret isolation**: configure `subscriptionKeys.<provider>` using `env://NAME`, `file://PATH` (`chmod 600`), `op://Vault/Item/field`, or `sops://PATH#KEY`. Never paste or log raw API keys in config files or terminal output.\n- **Hot reload**: editing `allowedModels` in `config.json` applies to subsequent calls within 200 ms and updates `cmoniq-tools.json`; malformed edits are logged and ignored so the previous valid config stays active.\n",
+        "brief": "Use quotapus CLI commands (--json) to initialize, update, diagnose, check, inspect live subscription room (quotapus limits --json), serve allowed models on 127.0.0.1, and cleanly uninstall without exposing raw provider keys.",
+        "nudge": "Use quotapus CLI commands (--json) for limits, checks, and lifecycle operations."
+      }
+    }
+  ],
+  "reminders": [],
+  "conditionalInstructions": []
+}

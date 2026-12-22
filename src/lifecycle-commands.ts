@@ -18,6 +18,11 @@ import { loadConfig } from "./config.js"
 import { printResult, reportError, reportNote, reportRefusal } from "./output.js"
 import { QUOTAPUS_PACKAGE, QUOTAPUS_TOOL } from "./registry.js"
 import { createSecretReader } from "./secrets.js"
+import {
+  checkQuotapusSkills,
+  deliverQuotapusSkills,
+  quotapusDeckFolder,
+} from "./skills.js"
 import { readKey } from "./subscription-keys.js"
 
 /** Inputs for `runInit`. */
@@ -36,6 +41,7 @@ export interface InitResult {
   readonly configPath: string
   readonly configWritten: boolean
   readonly registryPath: string
+  readonly skillsWritten: readonly string[]
 }
 
 /** Outcome of `runInit`: success or safe refusal without `--yes`. */
@@ -57,6 +63,7 @@ export interface UpdateResult {
   readonly configPath: string
   readonly registryPath: string
   readonly models: readonly string[]
+  readonly skillsWritten: readonly string[]
 }
 
 /** Outcome of `runUpdate`. */
@@ -95,11 +102,13 @@ function upsertQuotapusRegistry(
 ): string {
   const registryPath = cmoniqToolsPath(env)
   const existing = readCmoniqToolsRegistry(registryPath).tools[QUOTAPUS_TOOL]
+  const deckDir = quotapusDeckFolder()
   const entry: CmoniqToolEntry = {
     ...existing,
     package: QUOTAPUS_PACKAGE,
     enabled: existing?.enabled ?? true,
     configFiles: [configPath],
+    ...(deckDir === undefined ? {} : { rizzdeck: deckDir }),
     ...(models === undefined ? {} : { models: [...new Set(models)].sort() }),
   }
   upsertCmoniqToolEntry(registryPath, QUOTAPUS_TOOL, entry)
@@ -122,7 +131,7 @@ export function runInit(options: InitOptions): InitOutcome {
     ].join("")
     return {
       ok: false,
-      message: `init would write ${options.configPath} (if absent) and register ${QUOTAPUS_TOOL} in ${registryPath}.`,
+      message: `init would write ${options.configPath} (if absent), register ${QUOTAPUS_TOOL} in ${registryPath}, and install bundled skills.`,
       wayOut,
     }
   }
@@ -138,6 +147,7 @@ export function runInit(options: InitOptions): InitOutcome {
   const loaded = loadConfig(options.configPath)
   const models = loaded.ok ? loaded.config.allowedModels : undefined
   upsertQuotapusRegistry(options.configPath, models, env)
+  const skillsWritten = deliverQuotapusSkills({ configPath: options.configPath, env })
 
   return {
     ok: true,
@@ -148,6 +158,7 @@ export function runInit(options: InitOptions): InitOutcome {
       configPath: options.configPath,
       configWritten,
       registryPath,
+      skillsWritten,
     },
   }
 }
@@ -171,6 +182,7 @@ export function runUpdate(options: UpdateOptions): UpdateOutcome {
     }
   }
   const registryPath = upsertQuotapusRegistry(options.configPath, loaded.config.allowedModels, env)
+  const skillsWritten = deliverQuotapusSkills({ configPath: options.configPath, env })
   return {
     ok: true,
     result: {
@@ -180,6 +192,7 @@ export function runUpdate(options: UpdateOptions): UpdateOutcome {
       configPath: options.configPath,
       registryPath,
       models: [...new Set(loaded.config.allowedModels)].sort(),
+      skillsWritten,
     },
   }
 }
@@ -250,6 +263,8 @@ export function runDoctor(options: { readonly configPath: string; readonly env?:
     })
   }
 
+  checks.push(checkSkillsDoctor(options.configPath, env))
+
   return {
     command: "doctor",
     ok: checks.every((check) => check.ok),
@@ -285,6 +300,7 @@ export function runLifecycleCommand(
               `quotapus initialized on the machine.`,
               `  config: ${result.configPath} (${result.configWritten ? "written" : "kept"})`,
               `  registry: ${result.registryPath}`,
+              `  skills: ${result.skillsWritten.length} written`,
             ].join("\n"),
       )
       return 0
@@ -304,6 +320,7 @@ export function runLifecycleCommand(
               `quotapus installation is up to date.`,
               `  config: ${result.configPath} (kept)`,
               `  registry: ${result.registryPath} (models: ${result.models.join(", ")})`,
+              `  skills: ${result.skillsWritten.length} written`,
             ].join("\n"),
       )
       return 0
@@ -329,4 +346,33 @@ export function defaultQuotapusConfigPath(env: NodeJS.ProcessEnv = process.env):
   const fromEnv = env.QUOTAPUS_CONFIG?.trim()
   if (fromEnv) return fromEnv
   return join(xdgConfigHome(env), "quotapus", "config.json")
+}
+
+function checkSkillsDoctor(configPath: string, env: NodeJS.ProcessEnv): DoctorCheck {
+  try {
+    const report = checkQuotapusSkills({ configPath, env })
+    if (report.upToDate) {
+      return { name: "skills", ok: true, detail: "installed quotapus skills are up to date" }
+    }
+    const parts: string[] = []
+    if (report.missing.length > 0) parts.push(`${report.missing.length} missing`)
+    if (report.outdated.length > 0) parts.push(`${report.outdated.length} outdated`)
+    if (report.stale.length > 0) parts.push(`${report.stale.length} stale`)
+    if (report.leftOver.length > 0) parts.push(`${report.leftOver.length} leftover`)
+    if (report.rizzplays.length > 0) parts.push(`${report.rizzplays.length} rizzplay drift`)
+    if (report.recordedMissing.length > 0) parts.push(`${report.recordedMissing.length} recorded missing`)
+    return {
+      name: "skills",
+      ok: false,
+      detail: `installed quotapus skills need refresh (${parts.join(", ")})`,
+      remediation: `quotapus update --config ${configPath}`,
+    }
+  } catch (error) {
+    return {
+      name: "skills",
+      ok: false,
+      detail: `quotapus skills check failed: ${asOneLine(error instanceof Error ? error.message : String(error))}`,
+      remediation: `quotapus update --config ${configPath}`,
+    }
+  }
 }

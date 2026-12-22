@@ -10,6 +10,7 @@ import { cmoniqToolsPath } from "@cmoniq/cmoniq-config"
 import { asOneLine } from "./cli-refusals.js"
 import { printResult, reportError, reportNote } from "./output.js"
 import { QUOTAPUS_TOOL, unregisterQuotapus } from "./registry.js"
+import { removeQuotapusSkills } from "./skills.js"
 
 /** Inputs for uninstalling quotapus from the machine. */
 export interface UninstallOptions {
@@ -27,6 +28,7 @@ export interface UninstallResult {
   readonly tool: typeof QUOTAPUS_TOOL
   readonly registryPath: string
   readonly registryRemoved: boolean
+  readonly skillsRemoved: readonly string[]
   readonly kept: readonly string[]
   readonly purged: readonly string[]
 }
@@ -39,6 +41,7 @@ export interface UninstallResult {
 export function runUninstall(options: UninstallOptions): UninstallResult {
   const env = options.env ?? process.env
   const registryPath = cmoniqToolsPath(env)
+  const skillsRemoved = removeQuotapusSkills({ env }).removed
   const registryRemoved = unregisterQuotapus(env)
   const kept: string[] = []
   const purged: string[] = []
@@ -52,18 +55,19 @@ export function runUninstall(options: UninstallOptions): UninstallResult {
     }
   }
 
-  return { ok: true, tool: QUOTAPUS_TOOL, registryPath, registryRemoved, kept, purged }
+  return { ok: true, tool: QUOTAPUS_TOOL, registryPath, registryRemoved, skillsRemoved, kept, purged }
 }
 
 /** Render a human-readable summary of `quotapus uninstall`. */
 export function renderUninstall(result: UninstallResult): string {
   const lines: string[] = [
-    result.registryRemoved || result.purged.length > 0
+    result.registryRemoved || result.skillsRemoved.length > 0 || result.purged.length > 0
       ? "quotapus was uninstalled from the machine."
       : "quotapus had nothing registered on the machine.",
     result.registryRemoved
       ? `  registry: removed quotapus from ${result.registryPath}`
       : `  registry: quotapus was not registered in ${result.registryPath}`,
+    `  skills: ${result.skillsRemoved.length} removed`,
   ]
   for (const file of result.purged) {
     lines.push(`  purged: ${file}`)

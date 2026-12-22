@@ -27,10 +27,10 @@ quotapus <command> [options]
 | `quotapus serve` | `[--config <path>]` | Start the loopback HTTP server (`127.0.0.1`), watch config for hot reloads, and load any installed extension |
 | `quotapus check` | `[--config <path>]` | Validate the JSON config and resolve the active provider's subscription key without starting the server |
 | `quotapus limits` | `[--config <path>] [--json]` | Query `GET /limits` on the running local gateway and print the report or JSON (`quotapus limits` never reads keys directly) |
-| `quotapus init` | `[--config <path>] [--yes] [--force] [--json]` | Write starter `config.json` (when absent or `--force`) and register `tools.quotapus` in `cmoniq-tools.json` (refuses without `--yes`) |
-| `quotapus update` | `[--config <path>] [--json]` | Refresh `tools.quotapus` in `cmoniq-tools.json` from the active config without overwriting `config.json` |
-| `quotapus doctor` | `[--config <path>] [--json]` | Verify config validity, active subscription key resolution, and `tools.quotapus` registry entry |
-| `quotapus uninstall` | `[--config <path>] [--purge] [--json]` | Unregister `tools.quotapus` from `cmoniq-tools.json` while keeping `config.json` and log archives intact unless `--purge` is passed |
+| `quotapus init` | `[--config <path>] [--yes] [--force] [--json]` | Write starter `config.json` (when absent or `--force`), register `tools.quotapus` in `cmoniq-tools.json`, and install bundled skills (refuses without `--yes`) |
+| `quotapus update` | `[--config <path>] [--json]` | Refresh `tools.quotapus` in `cmoniq-tools.json` and bundled skills from the active config without overwriting `config.json` |
+| `quotapus doctor` | `[--config <path>] [--json]` | Verify config validity, active subscription key resolution, `tools.quotapus` registry entry, and bundled skills |
+| `quotapus uninstall` | `[--config <path>] [--purge] [--json]` | Remove bundled skills and unregister `tools.quotapus` from `cmoniq-tools.json` while keeping `config.json` and log archives intact unless `--purge` is passed |
 | `quotapus version` | — | Print the package version from `package.json` (`--version` also supported) |
 | `quotapus help` | — | Print root or command-level usage (`--help` / `-h` supported at every level) |
 

@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "tool": "quotapus",
+  "version": "0.1.0",
+  "configDefaults": {
+    "port": 8791
+  },
+  "skills": [
+    {
+      "id": "use-quotapus",
+      "license": "Apache-2.0",
+      "title": "Using `quotapus`",
+      "description": {
+        "base": "Operate the quotapus loopback model gateway and subscription-room tracker via its CLI: initialize, update, diagnose, and uninstall the installation, validate config and lockodile secret references with check, inspect live subscription room with limits, and serve allowed models on loopback."
+      },
+      "rizzplay": {
+        "always": false,
+        "priority": "normal",
+        "triggers": [
+          {
+            "tools": [
+              "quotapus"
+            ]
+          },
+          {
+            "promptMatches": "\\bquotapus\\b|subscription\\s+room|allowedModels|token_plan/remains"
+          }
+        ],
+        "forms": {
+          "brief": "Use quotapus CLI commands (--json) to initialize, update, diagnose, check, inspect live subscription room (quotapus limits --json), serve allowed models on 127.0.0.1, and cleanly uninstall without exposing raw provider keys.",
+          "nudge": "Use quotapus CLI commands (--json) for limits, checks, and lifecycle operations."
+        }
+      },
+      "sections": [
+        {
+          "id": "what-it-is",
+          "heading": "What `quotapus` is",
+          "slices": [
+            {
+              "file": "slices/overview.md"
+            }
+          ]
+        },
+        {
+          "id": "lifecycle-commands",
+          "heading": "Lifecycle commands",
+          "slices": [
+            {
+              "file": "slices/lifecycle.md"
+            }
+          ]
+        },
+        {
+          "id": "runtime-and-limits",
+          "heading": "Serving, checking, and inspecting limits",
+          "slices": [
+            {
+              "file": "slices/operations.md"
+            }
+          ]
+        },
+        {
+          "id": "configuration-and-secrets",
+          "heading": "Configuration, secrets, and HTTP surface",
+          "slices": [
+            {
+              "file": "slices/configuration.md"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

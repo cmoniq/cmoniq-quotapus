@@ -27,11 +27,11 @@ When helper scripts and engineering tools hold their own provider keys and call 
 Requires **Node.js >= 22**.
 
 ```bash
-# 1. Install globally and initialize starter config + registry entry
+# 1. Install globally and initialize starter config, registry entry, and bundled skills
 npm install -g @cmoniq/cmoniq-quotapus
 quotapus init --yes
 
-# 2. Verify config, secret reference, and tools registry
+# 2. Verify config, secret reference, tools registry, and bundled skills
 quotapus doctor --json
 
 # 3. Validate config and key resolution (fails loudly with the exact cause if anything is wrong)
@@ -97,9 +97,7 @@ Replace `"env://MINIMAX_API_KEY"` in `subscriptionKeys` with any lockodile refer
 
 When `@cmoniq/cmoniq-quotapus-pro` is installed alongside Free Core, `quotapus serve` loads it automatically via its extension seam and runs activity-aware 15-minute room planning (paired with `taskybara` for unattended overnight batch work). To explicitly disable extension loading while testing Free Core alone, set `QUOTAPUS_EXTENSION=""`.
 
----
-
-## Clean Uninstall
+### Clean Uninstall
 
 ```bash
 # 1. Stop quotapus serve (or your systemd user unit), then unregister quotapus
@@ -109,7 +107,7 @@ quotapus uninstall
 npm uninstall -g @cmoniq/cmoniq-quotapus
 ```
 
-`quotapus uninstall` removes the `tools.quotapus` entry from `~/.config/cmoniq/cmoniq-tools.json` while keeping `~/.config/quotapus/config.json` and log archives under `~/.local/state/cmon-logging/quotapus/` intact. Pass `quotapus uninstall --purge` if you also want to delete `config.json`.
+`quotapus uninstall` removes bundled skills and the `tools.quotapus` entry from `~/.config/cmoniq/cmoniq-tools.json` while keeping `~/.config/quotapus/config.json` and log archives under `~/.local/state/cmon-logging/quotapus/` intact. Pass `quotapus uninstall --purge` if you also want to delete `config.json`.
 
 <!-- generated: public-kit.docs-footer -->
 ---
