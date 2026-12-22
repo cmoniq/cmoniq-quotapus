@@ -8,6 +8,7 @@ Local loopback (`127.0.0.1`) OpenAI-compatible gateway and subscription-room rep
 - [README](README.md): Overview, capabilities at a glance, quick start, Free Core vs. Pro overview, and Cmoniq companions.
 - [Quickstart](docs/quickstart.md): 5-minute install, sample config, copy-paste agent setup prompt, core HTTP/CLI recipes, and clean uninstall.
 - [Technical Reference](docs/reference.md): Complete CLI commands and flags, HTTP routes (`/v1/chat/completions`, `/v1/models`, `/limits`, `/health`), hot-reloading JSON config, lockodile secret schemes, `systemd --user` setup, extension seam, and structured logs.
+- [Install skill](skills/install-quotapus/SKILL.md): Self-contained bootstrap procedure for install, `init`, `doctor`, `update`, and `uninstall`.
 
 ## Core Commands
 - `quotapus init [--config <path>] [--yes] [--force] [--json]`

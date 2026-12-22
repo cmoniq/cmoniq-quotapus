@@ -69,6 +69,37 @@
           ]
         }
       ]
+    },
+    {
+      "id": "install-quotapus",
+      "license": "Apache-2.0",
+      "title": "Install quotapus",
+      "description": {
+        "base": "Install, initialize, verify, update, or uninstall @cmoniq/cmoniq-quotapus on a developer machine using non-interactive CLI commands with --json output."
+      },
+      "rizzplay": {
+        "always": false,
+        "priority": "normal",
+        "triggers": [
+          {
+            "promptMatches": "(install|setup|bootstrap|uninstall|upgrade).*\\bquotapus\\b|\\bquotapus\\b.*(install|init|uninstall|doctor)"
+          }
+        ],
+        "forms": {
+          "brief": "Install and verify @cmoniq/cmoniq-quotapus with --json lifecycle commands: verify Node >= 22, preview init, run quotapus init --yes --json, verify with quotapus doctor --json and quotapus check, update via quotapus update --json, and remove cleanly with quotapus uninstall [--purge] --json.",
+          "nudge": "Use quotapus init --yes --json, doctor --json, update --json, and uninstall [--purge] --json."
+        }
+      },
+      "sections": [
+        {
+          "id": "bootstrap",
+          "slices": [
+            {
+              "file": "slices/install.md"
+            }
+          ]
+        }
+      ]
     }
   ]
 }
