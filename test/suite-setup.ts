@@ -17,3 +17,5 @@ process.env.CMONIQ_TOOLS_FILE = join(
   "cmoniq-tools.json",
 )
 process.env.QUOTAPUS_EXTENSION = ""
+process.env.RATTORNEY_STORE_BACKEND = "local"
+delete process.env.RATTORNEY_REMOTE_URL

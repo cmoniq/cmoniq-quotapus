@@ -131,7 +131,14 @@ export async function runCli(
 ): Promise<CliAnswer> {
   const child = spawn(process.execPath, ["--no-warnings", CLI_ENTRY, ...args], {
     stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, ...env },
+    env: {
+      ...process.env,
+      QUOTAPUS_EXTENSION: "",
+      CMONIQ_TOOLS_FILE: join(scratch, "cli-tools.json"),
+      RATTORNEY_STORE_BACKEND: "local",
+      RATTORNEY_REMOTE_URL: "",
+      ...env,
+    },
   })
   let stdout = ""
   let stderr = ""

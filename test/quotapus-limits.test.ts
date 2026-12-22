@@ -36,7 +36,15 @@ function runCli(args: readonly string[]): Promise<{
   readonly stderr: string
 }> {
   return new Promise((resolvePromise) => {
-    const child = spawn("node", [CLI, ...args])
+    const child = spawn("node", [CLI, ...args], {
+      env: {
+        ...process.env,
+        QUOTAPUS_EXTENSION: "",
+        CMONIQ_TOOLS_FILE: join(scratch, "limits-cli-tools.json"),
+        RATTORNEY_STORE_BACKEND: "local",
+        RATTORNEY_REMOTE_URL: "",
+      },
+    })
     let stdout = ""
     let stderr = ""
     child.stdout.setEncoding("utf8")
@@ -284,6 +292,8 @@ describe("the room left in the subscriptions", () => {
     // calls live `rattorney task plan` against the developer's or host's task store.
     const canaryBinDir = join(scratch, "canary-bin")
     const canaryMarker = join(scratch, "rattorney-canary.log")
+    const toolsFile = join(scratch, "served-tools.json")
+    const unusedRattorneyStore = join(scratch, "unused-rattorney.sqlite")
     mkdirSync(canaryBinDir, { recursive: true })
     const canaryRattorney = join(canaryBinDir, "rattorney")
     writeFileSync(
@@ -296,6 +306,10 @@ describe("the room left in the subscriptions", () => {
       env: {
         ...process.env,
         QUOTAPUS_EXTENSION: "",
+        CMONIQ_TOOLS_FILE: toolsFile,
+        RATTORNEY_STORE_BACKEND: "local",
+        RATTORNEY_SQLITE_PATH: unusedRattorneyStore,
+        RATTORNEY_REMOTE_URL: "",
         PATH: `${canaryBinDir}:${process.env.PATH ?? ""}`,
       },
     })
@@ -321,6 +335,8 @@ describe("the room left in the subscriptions", () => {
         false,
         "quotapus serve test must not load quotapus-pro or invoke rattorney",
       )
+      assert.equal(existsSync(toolsFile), true, "served test wrote its isolated registry file")
+      assert.equal(existsSync(unusedRattorneyStore), false, "served test did not invoke rattorney planning")
     } finally {
       child.kill("SIGTERM")
       await closed
