@@ -57,7 +57,8 @@ Paste this prompt into your coding agent so it installs `quotapus`, verifies you
 
 ```text
 Install @cmoniq/cmoniq-quotapus globally (`npm install -g @cmoniq/cmoniq-quotapus`).
-Verify the binary with `quotapus version`, check `~/.config/quotapus/config.json` (creating it from the minimal schema with an `env://` or `file://` key reference if absent, without printing or storing any raw API key), and run `quotapus check` to confirm the config and secret reference resolve cleanly.
+Run `quotapus init --yes` to write the starter `~/.config/quotapus/config.json` (it holds only an `env://` or `file://` key reference, never a raw API key), to register `tools.quotapus` in `cmoniq-tools.json`, and to install the bundled skills.
+Run `quotapus doctor --json` to confirm the config, the key reference, the registry entry, and the bundled skills, and follow the `remediation` command of every check that fails.
 Once `quotapus serve` is running on 127.0.0.1, run `quotapus limits --json` and report the share left and next reset time for each window.
 ```
 

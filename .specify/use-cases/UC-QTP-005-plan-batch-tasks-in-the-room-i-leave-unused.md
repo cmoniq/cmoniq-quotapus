@@ -12,7 +12,7 @@ verified: 2026-12-08
 >
 > **Required by:** [PRQ-QTP-002](../intent/PRQ-QTP-002-model-usage-follows-the-room-left-in-the-subscriptions.md)
 >
-> **Realised by:** `src/room-planner.ts`, `src/room-reading.ts`, `src/batch-placement.ts`, `src/developer-activity.ts`, `src/rattorney-cli.ts`, `src/cli.ts`
+> **Realised by:** `quotapus-pro/src/room-planner.ts`, `quotapus-pro/src/room-reading.ts`, `quotapus-pro/src/batch-placement.ts`, `quotapus-pro/src/developer-activity.ts`, `quotapus-pro/src/rattorney-cli.ts`, `src/cli.ts`
 
 
 ## Story

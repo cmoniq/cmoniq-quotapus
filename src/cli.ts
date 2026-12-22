@@ -2,7 +2,7 @@
 /**
  * The command line of quotapus.
  *
- * Three commands:
+ * Seven commands:
  *
  * - `quotapus serve` — the process: it listens on the loopback interface and serves the
  *   calls of the tools.
@@ -10,6 +10,15 @@
  *   whether the process could start. The install script uses it before it starts the unit.
  * - `quotapus limits` — it asks the running server how much room is left in the
  *   subscriptions. The command never reads a key: the server holds them.
+ * - `quotapus init` — it writes the starter configuration, registers quotapus in the
+ *   registry of the tools of the machine, and installs the bundled skills. Without `--yes`
+ *   it refuses and names the command that would do the work.
+ * - `quotapus update` — it refreshes the entry of quotapus in the registry and the bundled
+ *   skills from the configuration that serves now. It never overwrites the configuration.
+ * - `quotapus doctor` — it checks the configuration, the secret reference, the entry in the
+ *   registry, and the installed skills, and it names the way out of every problem it finds.
+ * - `quotapus uninstall` — it removes the bundled skills and unregisters quotapus from the
+ *   machine. The configuration and the archives stay unless `--purge` is passed.
  *
  * The run creates its logger when it starts and closes it when it ends: the archive of the
  * run holds the line of its start, the lines of its work and the line of its end with the

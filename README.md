@@ -35,8 +35,8 @@
 <!-- generated: public-kit.readme-glance -->
 - **Why** — Live subscription room before every reset · One governed loopback gateway · Subscription keys stay in one process · Hot-reloading config & zero-dependency callers → [more](#why-quotapus)
 - **Better with** — <img src="./assets/companions/rizzstructions.svg" alt="" width="20" height="20" align="absmiddle" /> rizzstructions · <img src="./assets/companions/tracehound.svg" alt="" width="20" height="20" align="absmiddle" /> tracehound → [gains](#better-with-cmoniq)
-- **Start** — `npm install -g @cmoniq/cmoniq-quotapus` then `quotapus check --config ~/.config/quotapus/config.json` → [Get Started](#get-started)
-- **Surface** — `quotapus serve [--config <path>]` · `quotapus check [--config <path>]` · `quotapus limits [--config <path>] [--json]` · `quotapus uninstall [--config <path>] [--purge] [--json]` · `quotapus version` / `help` · `POST /v1/chat/completions` · `GET /v1/models` · `GET /limits` · `GET /health` → [Interface Surface](#interface-surface)
+- **Start** — `npm install -g @cmoniq/cmoniq-quotapus` then `quotapus init --yes` → [Get Started](#get-started)
+- **Surface** — `quotapus serve [--config <path>]` · `quotapus check [--config <path>]` · `quotapus limits [--config <path>] [--json]` · `quotapus init [--config <path>] [--yes] [--force] [--json]` · `quotapus update [--config <path>] [--json]` · `quotapus doctor [--config <path>] [--json]` · `quotapus uninstall [--config <path>] [--purge] [--json]` · `quotapus version` / `help` · `POST /v1/chat/completions` · `GET /v1/models` · `GET /limits` · `GET /health` → [Interface Surface](#interface-surface)
 <!-- /generated -->
 
 <!-- diagram-spec: ./assets/architecture.json -->
@@ -106,9 +106,10 @@ Requires **Node.js >= 22**.
 
 ```bash
 npm install -g @cmoniq/cmoniq-quotapus                          # 1. Install quotapus globally
-quotapus check --config ~/.config/quotapus/config.json          # 2. Validate config and subscription key
-quotapus serve --config ~/.config/quotapus/config.json          # 3. Start the loopback gateway (127.0.0.1:8791)
-quotapus limits --json                                          # 4. Inspect live subscription room and resets
+quotapus init --yes                                             # 2. Write the starter config, register quotapus, install the bundled skills
+quotapus doctor --json                                          # 3. Check config, key resolution, registry entry, and bundled skills
+quotapus serve --config ~/.config/quotapus/config.json          # 4. Start the loopback gateway (127.0.0.1:8791)
+quotapus limits --json                                          # 5. Inspect live subscription room and resets
 ```
 
 > [!TIP]
@@ -121,13 +122,16 @@ quotapus limits --json                                          # 4. Inspect liv
 | `quotapus serve [--config <path>]` | Run the loopback HTTP gateway (`127.0.0.1`) with live config hot-reload |
 | `quotapus check [--config <path>]` | Verify config schema and subscription key resolution before starting |
 | `quotapus limits [--config <path>] [--json]` | Query live 5-hour and weekly subscription room and reset times from the running gateway |
-| `quotapus uninstall [--config <path>] [--purge] [--json]` | Unregister `quotapus` from `cmoniq-tools.json` (add `--purge` to also delete `config.json`) |
+| `quotapus init [--config <path>] [--yes] [--force] [--json]` | Write the starter `config.json`, register `tools.quotapus`, and install the bundled skills (refuses without `--yes`) |
+| `quotapus update [--config <path>] [--json]` | Refresh `tools.quotapus` and the bundled skills from the active config without overwriting `config.json` |
+| `quotapus doctor [--config <path>] [--json]` | Verify config validity, key resolution, the `tools.quotapus` registry entry, and the bundled skills |
+| `quotapus uninstall [--config <path>] [--purge] [--json]` | Remove the bundled skills and unregister `tools.quotapus` from `cmoniq-tools.json` (add `--purge` to also delete `config.json`) |
 | `quotapus version` / `help` | Print package version or per-level CLI usage |
 | `POST /v1/chat/completions` · `GET /v1/models` · `GET /limits` · `GET /health` | Loopback OpenAI-compatible gateway, live model list, quota report, and health check |
 
 ## Free Core vs. quotapus Pro
 
-- **Free Core (`@cmoniq/cmoniq-quotapus`, `Apache-2.0`):** Live subscription room reporting (`GET /limits`, `quotapus limits`), loopback OpenAI-compatible gateway (`POST /v1/chat/completions`, `GET /v1/models`, `GET /health`), hot-reloading allowlist config, lockodile secret isolation, and structured `cmon-logging` archives.
+- **Free Core (`@cmoniq/cmoniq-quotapus`, `Apache-2.0`):** Live subscription room reporting (`GET /limits`, `quotapus limits`), loopback OpenAI-compatible gateway (`POST /v1/chat/completions`, `GET /v1/models`, `GET /health`), hot-reloading allowlist config, lockodile secret isolation, structured `cmon-logging` archives, and the deterministic `init` / `update` / `doctor` / `uninstall` lifecycle with the bundled `use-quotapus` and `install-quotapus` skills.
 - **quotapus Pro (commercial extension, standalone or via Cmoniq Pro):** Plugs into `quotapus serve`'s optional extension seam (`@cmoniq/cmoniq-quotapus-pro`) to compute 15-minute activity-aware room plans that spend expiring surplus before the weekly reset and unlocks unattended overnight batch execution with `taskybara`. Free Core runs cleanly on its own with zero background nagging.
 
 <!-- generated: public-kit.readme-footer -->

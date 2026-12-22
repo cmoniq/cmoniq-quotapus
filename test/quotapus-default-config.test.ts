@@ -3,8 +3,8 @@
  *
  * The installation copies `config/default.json` into `~/.config/quotapus/config.json`: the
  * file is the first configuration a developer gets, and it decides which models the tool
- * may call. The README shows the same file as its example, so the reader of the page and
- * the installation of the tool agree.
+ * may call. The technical reference shows the same file as its example, so the reader of
+ * the page and the installation of the tool agree.
  *
  * The tests read the files of the package as they are shipped: a change of the shipped
  * default that no test sees is a change that reaches the machine of a developer.

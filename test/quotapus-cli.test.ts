@@ -22,6 +22,9 @@ const LEVELS: readonly (readonly string[])[] = [
   ["serve"],
   ["check"],
   ["limits"],
+  ["init"],
+  ["update"],
+  ["doctor"],
   ["uninstall"],
   ["help"],
   ["version"],
@@ -66,7 +69,7 @@ test("TST-HRN-094: an unknown command is refused, named, and answered with the w
   if (!answer.stderr.includes("The way out:")) {
     throw new Error(`the refusal carries no way out: ${answer.stderr}`)
   }
-  for (const word of ["serve", "check", "limits", "uninstall"]) {
+  for (const word of ["serve", "check", "limits", "init", "update", "doctor", "uninstall"]) {
     if (!answer.stderr.includes(word)) {
       throw new Error(`the refusal did not list the word ${word}: ${answer.stderr}`)
     }

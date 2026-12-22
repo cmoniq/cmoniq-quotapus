@@ -11,7 +11,7 @@ ai_reason: "Written from the requirements that Simon approved on 2026-12-05 (dra
 >
 > **Required by:** [PRQ-QTP-001](../intent/PRQ-QTP-001-models-for-direct-calls-are-configured-in-one-place.md), [PRQ-QTP-003](../intent/PRQ-QTP-003-the-subscription-keys-stay-only-with-quotapus.md)
 >
-> **Realised by:** `src/server.ts`, `src/upstream.ts`, `src/config.ts`, `src/secrets.ts`, `src/usage-log.ts`
+> **Realised by:** `src/server.ts`, `src/upstream.ts`, `src/config.ts`, `src/secrets.ts`, `src/call-outcome.ts`, `src/logger.ts`
 
 
 ## Story
