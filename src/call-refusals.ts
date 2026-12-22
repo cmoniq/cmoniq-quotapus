@@ -8,6 +8,7 @@
  */
 
 import { asOneLine } from "./cli-refusals.js"
+import type { UpstreamErrorKind } from "./upstream.js"
 
 /**
  * The refusal of a call whose model is not one of the models that quotapus serves.
@@ -86,8 +87,13 @@ export function missingMessagesRefusal(): string {
   ].join("\n")
 }
 
-/** The way out of each failure of the provider. */
-const WAY_OUT_OF_FAILURE: Readonly<Record<string, string>> = {
+/**
+ * The way out of each failure of the provider that quotapus knows.
+ *
+ * The map holds a way out for every failure of `UpstreamErrorKind`, so the compiler says so
+ * when a failure is added.
+ */
+const WAY_OUT_OF_FAILURE: Readonly<Record<UpstreamErrorKind, string>> = {
   limit_reached: "1. Wait for the reset of the window; the answer names the moment of the reset.",
   upstream_unreachable: "1. Check the network and the address of the provider, then ask again.",
   upstream_refused: "1. Check the key of the subscription, then ask again.",
@@ -97,14 +103,60 @@ const WAY_OUT_OF_FAILURE: Readonly<Record<string, string>> = {
 /**
  * The error of a call that the provider did not answer.
  *
- * The error names the failure of the provider and the way out of that failure.
+ * The error names the failure of the provider and the way out of that failure. A failure
+ * that quotapus does not know is a value that does not parse: the error names the failure
+ * that was given and the failures that quotapus knows, and it guesses no way out. The type
+ * of the failure is gone when the program runs, so the check is what fails loudly.
  */
-export function providerFailureRefusal(kind: string, reason: string): string {
+export function providerFailureRefusal(kind: UpstreamErrorKind, reason: string): string {
+  const wayOut = wayOutOfFailure(kind)
+  if (wayOut === undefined) {
+    return unknownFailureRefusal(kind, reason)
+  }
   return [
     "ERROR: the call was not answered.",
     `The cause: ${asOneLine(reason)}`,
     `The failure of the provider: ${asOneLine(kind)}`,
     "The way out:",
-    `  ${WAY_OUT_OF_FAILURE[kind] ?? "1. Ask again in a moment."}`,
+    `  ${wayOut}`,
   ].join("\n")
+}
+
+/**
+ * The error of a call that ended with a failure of the provider that quotapus does not know.
+ *
+ * The error names the failure that was given and the failures that quotapus knows: the
+ * failure is a value that does not parse, and the way out tells the reader to report it.
+ */
+function unknownFailureRefusal(kind: string, reason: string): string {
+  return [
+    "ERROR: the call was not answered.",
+    `The cause: ${asOneLine(reason)}`,
+    `The failure of the provider: ${asOneLine(kind)}`,
+    "The failure is not one that quotapus knows.",
+    `The failures that quotapus knows: ${Object.keys(WAY_OUT_OF_FAILURE).join(", ")}`,
+    "The way out:",
+    `  1. Report the failure: quotapus does not know the failure "${asOneLine(kind)}".`,
+  ].join("\n")
+}
+
+/**
+ * The way out of a failure of the provider, when quotapus knows the failure.
+ *
+ * A failure that is not a key of the map has no way out: the value does not parse, and the
+ * error of the call names it.
+ */
+function wayOutOfFailure(kind: string): string | undefined {
+  if (!knowsFailure(kind)) return undefined
+  return WAY_OUT_OF_FAILURE[kind]
+}
+
+/**
+ * Whether quotapus knows the failure of the provider.
+ *
+ * The check reads the own keys of the map and not the prototype: a failure that is named
+ * `constructor` is no failure of the provider.
+ */
+function knowsFailure(kind: string): kind is UpstreamErrorKind {
+  return Object.hasOwn(WAY_OUT_OF_FAILURE, kind)
 }
