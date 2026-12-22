@@ -13,7 +13,7 @@
 
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { join } from "node:path"
@@ -280,7 +280,28 @@ describe("the room left in the subscriptions", () => {
     const configPath = join(scratch, "served.json")
     writeFileSync(configPath, configOf(port, address))
 
-    const child = spawn("node", [CLI, "serve", "--config", configPath])
+    // Canary on PATH proves test-spawned `quotapus serve` disables Pro auto-loading and never
+    // calls live `rattorney task plan` against the developer's or host's task store.
+    const canaryBinDir = join(scratch, "canary-bin")
+    const canaryMarker = join(scratch, "rattorney-canary.log")
+    mkdirSync(canaryBinDir, { recursive: true })
+    const canaryRattorney = join(canaryBinDir, "rattorney")
+    writeFileSync(
+      canaryRattorney,
+      `#!/bin/sh\necho "$@" >> ${JSON.stringify(canaryMarker)}\nexit 1\n`,
+    )
+    chmodSync(canaryRattorney, 0o755)
+
+    const child = spawn("node", [CLI, "serve", "--config", configPath], {
+      env: {
+        ...process.env,
+        QUOTAPUS_EXTENSION: "",
+        PATH: `${canaryBinDir}:${process.env.PATH ?? ""}`,
+      },
+    })
+    const closed = new Promise<void>((resolvePromise) => {
+      child.once("close", () => resolvePromise())
+    })
     try {
       assert.equal(await waitForHealth(port), true, "the server of the child process answers")
       const answer = await call(port, undefined, "/limits")
@@ -295,8 +316,14 @@ describe("the room left in the subscriptions", () => {
       const request = standIn.requests.find((entry) => entry.path.endsWith("/token_plan/remains"))
       assert.equal(request?.authorization, `Bearer ${KEY}`)
       assert.equal(JSON.stringify(answer.body).includes(KEY), false)
+      assert.equal(
+        existsSync(canaryMarker),
+        false,
+        "quotapus serve test must not load quotapus-pro or invoke rattorney",
+      )
     } finally {
-      child.kill()
+      child.kill("SIGTERM")
+      await closed
       await standIn.stop()
     }
   })
