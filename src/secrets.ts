@@ -6,7 +6,7 @@
  *
  * The configuration names where every key lives with an explicit reference:
  * `env://NAME` reads the environment, `file://PATH` reads a private file (mode 600) and
- * `op://…` asks the 1Password CLI. The lockodile library resolves the reference and names
+ * `sops://PATH[#KEY]` decrypts a SOPS-encrypted file. The lockodile library resolves the reference and names
  * the reason when it cannot.
  */
 

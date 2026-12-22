@@ -51,7 +51,7 @@ WITHOUT quotapus — guessing your limits while keys scatter across tools:
 WITH quotapus — one governed local gateway with live subscription room:
   1. quotapus limits      see 5-hour and weekly share left + exact reset times (never reads keys from CLI)
   2. POST /v1/chat/completions  OpenAI-compatible loopback gateway; refuses disallowed models before calling upstream
-  3. lockodile keys       keys live only in quotapus (env://, file://, op://, sops://) — never in logs or responses
+  3. lockodile keys       keys live only in quotapus (sops://, env://, file://) — never in logs or responses
   4. Optional Pro seam    load quotapus Pro to schedule batch tasks into unused windows before the weekly reset
 ```
 
@@ -61,7 +61,7 @@ WITH quotapus — one governed local gateway with live subscription room:
 
 - **Live subscription room before every reset** — query `GET /limits` or `quotapus limits --json` for every 5-hour and weekly window's share left, reset timestamp, and reading time — or an explicit `unknown` state with the exact reason instead of silent guesses.
 - **One governed loopback gateway** — route every tool's OpenAI-compatible `POST /v1/chat/completions` call through `127.0.0.1`; disallowed models, missing models, and unsupported tool payloads are refused before touching any provider.
-- **Subscription keys stay in one process** — resolve secrets via `@cmoniq/cmoniq-lockodile` (`env://`, `file://` mode `600`, `op://`, `sops://`); keys go solely into upstream auth headers and never appear in logs, answers, or error messages.
+- **Subscription keys stay in one process** — resolve secrets via `@cmoniq/cmoniq-lockodile` (`sops://`, `env://`, `file://` mode `600`); keys go solely into upstream auth headers and never appear in logs, answers, or error messages.
 - **Hot-reloading config & zero-dependency callers** — edit `~/.config/quotapus/config.json` and `GET /v1/models` plus active allowlists update on the next request (invalid edits are refused while the previous config keeps serving); tools talk over plain HTTP and fail gracefully if stopped.
 
 <!-- generated: public-kit.readme-companions -->

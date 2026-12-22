@@ -3,7 +3,7 @@ Use this skill when installing, initializing, diagnosing, updating, or removing 
 ## Safety Invariants
 
 - Always pass `--json` to lifecycle commands so machine-readable results stay on `stdout` and diagnostics stay on `stderr`.
-- Never write or print raw provider API keys in `config.json` or terminal output; store only lockodile secret references (`env://NAME`, `file://PATH`, `op://Vault/Item/field`, or `sops://PATH#KEY`).
+- Never write or print raw provider API keys in `config.json` or terminal output; store only lockodile secret references (`sops://PATH#KEY`, `env://NAME`, or `file://PATH`).
 - Never pass `--force` to `init` or `--purge` to `uninstall` unless the user explicitly asks to overwrite or delete `~/.config/quotapus/config.json`.
 
 ## 1. Install

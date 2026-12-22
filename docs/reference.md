@@ -122,7 +122,6 @@ Only `quotapus serve` (and `quotapus check`) resolves secret references via `@cm
 | :--- | :--- |
 | `env://NAME` | Environment variable `NAME` |
 | `file://PATH` | Local file readable by owner only (mode `600`) |
-| `op://VAULT/ITEM/FIELD` | 1Password CLI (`op`) |
 | `sops://PATH#KEY` | SOPS-encrypted file |
 
 ### Subscription Room Tracking (`GET /limits`)

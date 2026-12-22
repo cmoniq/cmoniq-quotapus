@@ -18,7 +18,7 @@ When helper scripts and engineering tools hold their own provider keys and call 
 
 - **Know your room before you spend it** — `quotapus limits` reports each window's remaining share and exact reset time without the CLI ever touching a secret.
 - **Govern allowed models in one JSON file** — update `allowedModels` once and every tool sees the change on the next call, with zero restarts.
-- **Isolate subscription keys** — only `quotapus serve` resolves your `env://`, `file://`, `op://`, or `sops://` reference via `@cmoniq/cmoniq-lockodile`.
+- **Isolate subscription keys** — only `quotapus serve` resolves your `sops://`, `env://`, or `file://` reference via `@cmoniq/cmoniq-lockodile`.
 
 ---
 
@@ -91,7 +91,6 @@ Edit `allowedModels` in `~/.config/quotapus/config.json`. `quotapus serve` watch
 Replace `"env://MINIMAX_API_KEY"` in `subscriptionKeys` with any lockodile reference:
 
 - `"file:///path/to/key"` — local file readable only by owner (`chmod 600`)
-- `"op://Vault/Item/field"` — 1Password CLI reference
 - `"sops:///path/to/secrets.yaml#key"` — SOPS-encrypted secret reference
 
 ### Optional upgrade to quotapus Pro
