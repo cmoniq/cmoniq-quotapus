@@ -18,11 +18,13 @@ export {
   ConfigHolder,
   DEFAULT_CONFIG_PATH,
   DEFAULT_TIMEOUT_SECONDS,
+  DEFAULT_WINDOW_ORDER,
   RELOAD_DEBOUNCE_MS,
+  WINDOW_ORDERS,
   loadConfig,
   parseConfig,
 } from "./config.js"
-export type { BatchRoomConfig, ConfigResult, QuotapusConfig, UpstreamConfig } from "./config.js"
+export type { BatchRoomConfig, ConfigResult, QuotapusConfig, UpstreamConfig, WindowOrder } from "./config.js"
 export {
   DEFAULT_EXTENSION_PACKAGE,
   loadQuotapusExtension,

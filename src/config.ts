@@ -34,6 +34,15 @@ export interface UpstreamConfig {
   readonly timeoutSeconds: number
 }
 
+/** Allowed placement orders for a subscription batch room (SRQ-QTP-012). */
+export const WINDOW_ORDERS = ["latest-first", "earliest-first", "immediate"] as const
+
+/** How quotapus orders eligible 5-hour windows when placing batch tasks (SRQ-QTP-012). */
+export type WindowOrder = (typeof WINDOW_ORDERS)[number]
+
+/** Default window order when a subscription batch room omits `windowOrder`. */
+export const DEFAULT_WINDOW_ORDER: WindowOrder = "latest-first"
+
 /**
  * The room that one subscription of the developer offers to the batch tasks.
  *
@@ -46,6 +55,8 @@ export interface BatchRoomConfig {
   readonly fiveHourMax: number
   /** The name of the group of models the window belongs to. */
   readonly room: string
+  /** Explicit placement order for 5-hour windows (SRQ-QTP-012). */
+  readonly windowOrder: WindowOrder
 }
 
 /** The configuration of quotapus, as it is in the file. */
@@ -166,7 +177,20 @@ export function parseConfig(text: string): ConfigResult {
         reason: `the room of the subscription "${name}" must be a lowercase name`,
       }
     }
-    batchRooms[name] = { fiveHourMax, room: roomName }
+    const rawOrder = room.windowOrder
+    let windowOrder: WindowOrder = DEFAULT_WINDOW_ORDER
+    if (rawOrder !== undefined) {
+      if (typeof rawOrder !== "string" || !(WINDOW_ORDERS as readonly string[]).includes(rawOrder)) {
+        return {
+          ok: false,
+          reason:
+            `the windowOrder of the subscription "${name}" is ${JSON.stringify(rawOrder)}; ` +
+            `allowed values: "latest-first", "earliest-first", "immediate"`,
+        }
+      }
+      windowOrder = rawOrder as WindowOrder
+    }
+    batchRooms[name] = { fiveHourMax, room: roomName, windowOrder }
   }
   return {
     ok: true,

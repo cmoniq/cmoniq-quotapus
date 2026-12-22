@@ -40,7 +40,7 @@ export function buildConfig(overrides: Partial<QuotapusConfig> = {}): QuotapusCo
     upstream: { baseUrl: "http://127.0.0.1:1/v1", provider: "minimax", timeoutSeconds: 5 },
     allowedModels: ["minimax-m3.1-flash", "MiniMax-M4"],
     subscriptionKeys: { minimax: "env://MINIMAX_API_KEY" },
-    batchRooms: { minimax: { fiveHourMax: 0.2, room: "general" } },
+    batchRooms: { minimax: { fiveHourMax: 0.2, room: "general", windowOrder: "latest-first" } },
     ...overrides,
   }
 }

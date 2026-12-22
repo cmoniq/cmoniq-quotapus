@@ -36,6 +36,7 @@
   "files": [
     "dist/src",
     "config",
+    "LICENSE",
     "README.md",
     "llms.txt",
     "docs",

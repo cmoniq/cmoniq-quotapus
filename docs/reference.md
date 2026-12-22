@@ -104,7 +104,7 @@ Schema of `~/.config/quotapus/config.json` (shipped template in `config/default.
 | `upstream.timeoutSeconds` | No | Per-call upstream timeout in seconds (default `120`) |
 | `allowedModels` | Yes | Non-empty list of model names allowed through the gateway |
 | `subscriptionKeys` | Yes | Map of provider names to `@cmoniq/cmoniq-lockodile` secret references |
-| `batchRooms` | No | Optional per-subscription `fiveHourMax` (`(0, 1]`) and `room` group name used by **quotapus Pro** |
+| `batchRooms` | No | Optional per-subscription `fiveHourMax` (`(0, 1]`), `room` group name, and explicit `windowOrder` (`"latest-first"` default, `"earliest-first"`, or `"immediate"`) used by **quotapus Pro** |
 
 - **Live reload:** `ConfigHolder` watches the config directory (200 ms debounce). Valid changes apply immediately to subsequent requests and update the served model list in `~/.config/cmoniq/cmoniq-tools.json`. Invalid reloads are logged as refusals while the previous valid configuration continues serving.
 - See [Served Models](served-models.md) for details on `GET /v1/models` and the `cmoniq-tools.json` registry fallback.

@@ -52,6 +52,4 @@ The batch tasks have run in the room that the developer left unused; the develop
 
 ## Acceptance criteria (planned)
 
-With a stand-in of the room left and given likelihoods, quotapus writes room plans that place the batch tasks into the
-least likely windows, the latest first, and move what does not fit into next week; a batch task is ready only in its
-window; a run against the real subscription shows the measured use of a batch task.
+With a stand-in of the room left and given likelihoods, quotapus writes room plans that place the batch tasks according to the configured `windowOrder` option (`"latest-first"` by default, `"earliest-first"`, or `"immediate"`), respecting 5-hour and weekly developer reserves, refusing invalid `windowOrder` values, and moving what does not fit into next week; a batch task is ready only in its window; a run against the real subscription shows the measured use of a batch task.
