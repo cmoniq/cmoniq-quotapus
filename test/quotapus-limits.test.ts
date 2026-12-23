@@ -36,12 +36,13 @@ function runCli(args: readonly string[]): Promise<{
   readonly stderr: string
 }> {
   return new Promise((resolvePromise) => {
-    const child = spawn("node", [CLI, ...args], {
+    const child = spawn(process.execPath, [CLI, ...args], {
       env: {
         ...process.env,
         QUOTAPUS_EXTENSION: "",
         CMONIQ_TOOLS_FILE: join(scratch, "limits-cli-tools.json"),
         RATTORNEY_STORE_BACKEND: "local",
+        RATTORNEY_SQLITE_PATH: join(scratch, "limits-cli-rattorney.sqlite"),
         RATTORNEY_REMOTE_URL: "",
       },
     })
@@ -302,7 +303,7 @@ describe("the room left in the subscriptions", () => {
     )
     chmodSync(canaryRattorney, 0o755)
 
-    const child = spawn("node", [CLI, "serve", "--config", configPath], {
+    const child = spawn(process.execPath, [CLI, "serve", "--config", configPath], {
       env: {
         ...process.env,
         QUOTAPUS_EXTENSION: "",

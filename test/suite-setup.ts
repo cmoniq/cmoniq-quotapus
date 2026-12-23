@@ -12,10 +12,9 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-process.env.CMONIQ_TOOLS_FILE = join(
-  mkdtempSync(join(tmpdir(), "quotapus-suite-tools-")),
-  "cmoniq-tools.json",
-)
+const suiteDir = mkdtempSync(join(tmpdir(), "quotapus-suite-"))
+process.env.CMONIQ_TOOLS_FILE = join(suiteDir, "cmoniq-tools.json")
 process.env.QUOTAPUS_EXTENSION = ""
 process.env.RATTORNEY_STORE_BACKEND = "local"
+process.env.RATTORNEY_SQLITE_PATH = join(suiteDir, "unused-rattorney.sqlite")
 delete process.env.RATTORNEY_REMOTE_URL

@@ -136,6 +136,7 @@ export async function runCli(
       QUOTAPUS_EXTENSION: "",
       CMONIQ_TOOLS_FILE: join(scratch, "cli-tools.json"),
       RATTORNEY_STORE_BACKEND: "local",
+      RATTORNEY_SQLITE_PATH: join(scratch, "cli-rattorney.sqlite"),
       RATTORNEY_REMOTE_URL: "",
       ...env,
     },
