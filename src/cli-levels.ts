@@ -94,7 +94,7 @@ export function levelUsage(tool: string, path: readonly string[], level: LevelNo
 }
 
 /** The flags of quotapus that take a following argument when written without `=`. */
-const VALUE_FLAGS: readonly string[] = ["--config"]
+const VALUE_FLAGS: readonly string[] = ["--config", "--rating", "--category", "--summary", "--origin"]
 
 /**
  * The first flag of the arguments that the level does not know.

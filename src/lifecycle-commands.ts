@@ -12,6 +12,7 @@ import {
   upsertCmoniqToolEntry,
   xdgConfigHome,
   type CmoniqToolEntry,
+  type TelemetryDoctorStatus,
 } from "@cmoniq/cmoniq-config"
 import { asOneLine } from "./cli-refusals.js"
 import { loadConfig } from "./config.js"
@@ -22,8 +23,10 @@ import {
   checkQuotapusSkills,
   deliverQuotapusSkills,
   quotapusDeckFolder,
+  quotapusPushFunction,
 } from "./skills.js"
 import { readKey } from "./subscription-keys.js"
+import { readQuotapusTelemetryStatus } from "./telemetry.js"
 
 /** Inputs for `runInit`. */
 export interface InitOptions {
@@ -86,6 +89,7 @@ export interface DoctorResult {
   readonly tool: typeof QUOTAPUS_TOOL
   readonly configPath: string
   readonly registryPath: string
+  readonly telemetry: TelemetryDoctorStatus
   readonly checks: readonly DoctorCheck[]
 }
 
@@ -108,7 +112,7 @@ function upsertQuotapusRegistry(
     package: QUOTAPUS_PACKAGE,
     enabled: existing?.enabled ?? true,
     configFiles: [configPath],
-    ...(deckDir === undefined ? {} : { rizzdeck: deckDir }),
+    ...(deckDir === undefined ? {} : { rizzdeck: deckDir, pushFunction: quotapusPushFunction(deckDir) }),
     ...(models === undefined ? {} : { models: [...new Set(models)].sort() }),
   }
   upsertCmoniqToolEntry(registryPath, QUOTAPUS_TOOL, entry)
@@ -271,6 +275,7 @@ export function runDoctor(options: { readonly configPath: string; readonly env?:
     tool: QUOTAPUS_TOOL,
     configPath: options.configPath,
     registryPath,
+    telemetry: readQuotapusTelemetryStatus(env),
     checks,
   }
 }

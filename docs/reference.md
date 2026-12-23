@@ -31,6 +31,8 @@ quotapus <command> [options]
 | `quotapus update` | `[--config <path>] [--json]` | Refresh `tools.quotapus` in `cmoniq-tools.json` and bundled skills from the active config without overwriting `config.json` |
 | `quotapus doctor` | `[--config <path>] [--json]` | Verify config validity, active subscription key resolution, `tools.quotapus` registry entry, and bundled skills |
 | `quotapus uninstall` | `[--config <path>] [--purge] [--json]` | Remove bundled skills and unregister `tools.quotapus` from `cmoniq-tools.json` while keeping `config.json` and log archives intact unless `--purge` is passed |
+| `quotapus telemetry` | `[status\|preview\|enable\|mute\|disable\|reset-id] [--json]` | Inspect, preview, enable, mute, disable, or rotate optional anonymous telemetry (`dailyPulse` defaults to off) |
+| `quotapus feedback` | `[--rating 1-5] [--category <cat>] [--summary <text>] [--origin human\|agent_assisted] [--dry-run\|--send] [--json]` | Preview (default) or send redacted voluntary product feedback |
 | `quotapus version` | — | Print the package version from `package.json` (`--version` also supported) |
 | `quotapus help` | — | Print root or command-level usage (`--help` / `-h` supported at every level) |
 

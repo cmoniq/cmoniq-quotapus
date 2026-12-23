@@ -4,14 +4,18 @@
  * Delegates compilation and IDE/rizzplay placement to `@cmoniq/cmoniq-rizzler`.
  */
 import { existsSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { xdgConfigHome, type CmoniqPushFunction } from "@cmoniq/cmoniq-config"
 import {
   checkToolSkills,
   installToolSkills,
   loadRizzdeck,
+  pushRizzplay,
   removeToolSkills,
   validateRizzdeck,
+  type PushRizzplayOptions,
+  type PushRizzplayReport,
   type ToolCheckReport,
   type ToolRemoveReport,
 } from "@cmoniq/cmoniq-rizzler"
@@ -54,6 +58,26 @@ function loadBundledDeck(): { readonly deckFolder: string; readonly deck: Return
   return { deckFolder, deck }
 }
 
+/** Resolve the pushFunction record for `tools.quotapus` in `cmoniq-tools.json`. */
+export function quotapusPushFunction(deckFolder: string): CmoniqPushFunction {
+  return { entry: resolve(deckFolder, "../dist/src/skills.js"), push: "pushQuotapusRizzplay" }
+}
+
+/** Rizzplay push function invoked by rizzstructions to refresh quotapus's compiled rizzplay. */
+export function pushQuotapusRizzplay(options: PushRizzplayOptions = {}): PushRizzplayReport {
+  const deckFolder = quotapusDeckFolder()
+  const env = options.env ?? process.env
+  const activeConfig = env.QUOTAPUS_CONFIG?.trim() || join(xdgConfigHome(env), "quotapus", "config.json")
+  return pushRizzplay({
+    tool: QUOTAPUS_TOOL,
+    ...(deckFolder === undefined ? {} : { deckFolder }),
+    configFiles: [activeConfig],
+    env,
+    dryRun: options.dryRun,
+    base: options.base,
+  })
+}
+
 /** Deliver quotapus's bundled skills (or rizzplay when governed by rizzstructions). */
 export function deliverQuotapusSkills(options: {
   readonly configPath: string
@@ -65,6 +89,7 @@ export function deliverQuotapusSkills(options: {
     deck,
     deckFolder,
     configFiles: [options.configPath],
+    pushFunction: quotapusPushFunction(deckFolder),
     env: options.env ?? process.env,
   })
   return [...report.written, ...report.rizzplays]

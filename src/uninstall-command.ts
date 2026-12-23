@@ -11,6 +11,10 @@ import { asOneLine } from "./cli-refusals.js"
 import { printResult, reportError, reportNote } from "./output.js"
 import { QUOTAPUS_TOOL, unregisterQuotapus } from "./registry.js"
 import { removeQuotapusSkills } from "./skills.js"
+import {
+  clearQuotapusInstallIdIfLastPurged,
+  maybeDispatchQuotapusUninstallPulse,
+} from "./telemetry.js"
 
 /** Inputs for uninstalling quotapus from the machine. */
 export interface UninstallOptions {
@@ -54,6 +58,9 @@ export function runUninstall(options: UninstallOptions): UninstallResult {
       kept.push(options.configPath)
     }
   }
+  if (options.purge === true) {
+    clearQuotapusInstallIdIfLastPurged(env)
+  }
 
   return { ok: true, tool: QUOTAPUS_TOOL, registryPath, registryRemoved, skillsRemoved, kept, purged }
 }
@@ -80,11 +87,11 @@ export function renderUninstall(result: UninstallResult): string {
 }
 
 /** Execute the `quotapus uninstall` CLI subcommand. */
-export function uninstallCommand(
+export async function uninstallCommand(
   configPath: string,
   argv: readonly string[],
   env: NodeJS.ProcessEnv = process.env,
-): number {
+): Promise<number> {
   const purge = argv.includes("--purge")
   const json = argv.includes("--json")
   reportNote("quotapus starts the command of the command line", "quotapus.run.started", {
@@ -92,6 +99,7 @@ export function uninstallCommand(
     purge,
   })
   try {
+    await maybeDispatchQuotapusUninstallPulse({ env })
     const result = runUninstall({ configPath, purge, env })
     reportNote("quotapus was uninstalled from the machine", "quotapus.uninstall.completed", {
       registryRemoved: result.registryRemoved,

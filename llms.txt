@@ -19,5 +19,7 @@ Local loopback (`127.0.0.1`) OpenAI-compatible gateway and subscription-room rep
 - `quotapus check [--config <path>]`
 - `quotapus limits [--config <path>] [--json]`
 - `quotapus uninstall [--config <path>] [--purge] [--json]`
+- `quotapus telemetry [status|preview|enable|mute|disable|reset-id] [--json]`
+- `quotapus feedback [--rating 1-5] [--category <cat>] [--summary <text>] [--origin human|agent_assisted] [--dry-run|--send] [--json]`
 - `quotapus version`
 - `quotapus help`

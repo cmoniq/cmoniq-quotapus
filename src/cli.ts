@@ -45,6 +45,13 @@ import { printResult, reportError, reportNote, reportRefusal } from "./output.js
 import { serve } from "./serve-command.js"
 import { createSecretReader, type SecretReader } from "./secrets.js"
 import { readKey } from "./subscription-keys.js"
+import {
+  QUOTAPUS_FEEDBACK_LEVEL,
+  QUOTAPUS_TELEMETRY_LEVEL,
+  finalizeQuotapusCliTelemetry,
+  runQuotapusFeedbackCommand,
+  runQuotapusTelemetryCommand,
+} from "./telemetry.js"
 import { uninstallCommand } from "./uninstall-command.js"
 import { VERSION } from "./version.js"
 
@@ -65,6 +72,10 @@ const USAGE = [
   "                                     check config, secret reference, tools registry, and bundled skills",
   "  quotapus uninstall [--config <path>] [--purge] [--json]",
   "                                     remove bundled skills and unregister quotapus from the machine",
+  "  quotapus telemetry [status|preview|enable|mute|disable|reset-id] [--json]",
+  "                                     inspect, preview, enable, mute, disable, or rotate optional anonymous telemetry",
+  "  quotapus feedback [--rating 1-5] [--category <cat>] [--summary <text>] [--origin human|agent_assisted] [--dry-run|--send] [--json]",
+  "                                     preview (default) or send redacted voluntary product feedback",
   "",
   "the configuration of the process:",
   `  ${DEFAULT_CONFIG_PATH} (or the path of --config, or $QUOTAPUS_CONFIG)`,
@@ -126,6 +137,8 @@ const LEVELS: LevelNode = {
       flags: ["--config", "--purge", "--json"],
       children: [],
     },
+    QUOTAPUS_TELEMETRY_LEVEL,
+    QUOTAPUS_FEEDBACK_LEVEL,
     {
       name: "help",
       summary: "print the usage of the tool",
@@ -147,6 +160,7 @@ const LEVELS: LevelNode = {
 async function main(argv: string[]): Promise<number> {
   startLogger()
   const code = await run(argv)
+  finalizeQuotapusCliTelemetry(argv, code)
   closeLogger(code)
   return code
 }
@@ -187,11 +201,13 @@ async function run(argv: string[]): Promise<number> {
     printResult(VERSION)
     return 0
   }
+  if (command === "telemetry") return runQuotapusTelemetryCommand(argv.slice(1))
+  if (command === "feedback") return await runQuotapusFeedbackCommand(argv.slice(1))
   if (command === "init" || command === "update" || command === "doctor") {
     return runLifecycleCommand(command, configPathOf(argv), rest)
   }
   if (command === "uninstall") {
-    return uninstallCommand(configPathOf(argv), rest)
+    return await uninstallCommand(configPathOf(argv), rest)
   }
 
   reportNote("quotapus starts the command of the command line", "quotapus.run.started", { command })
