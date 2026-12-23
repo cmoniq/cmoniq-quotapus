@@ -2,6 +2,17 @@
 
 All notable changes to `@cmoniq/cmoniq-quotapus` are documented in this file.
 
+## 0.4.1 - 2026-12-23
+
+### Fixed
+
+- List all seven CLI subcommands consistently in help output and refusal messages.
+- Use atomic TypeScript builds to prune stale build artifacts and isolate test environments from external extensions and live stores.
+
+### Documentation
+
+- Document the lifecycle commands in `README.md` and start the quickstart guide with `init` and `doctor`.
+
 ## 0.4.0 - 2026-12-22
 
 ### Added
