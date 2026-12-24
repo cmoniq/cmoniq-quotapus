@@ -26,7 +26,9 @@ quotapus <command> [options]
 | :--- | :--- | :--- |
 | `quotapus serve` | `[--config <path>]` | Start the loopback HTTP server (`127.0.0.1`), watch config for hot reloads, and load any installed extension |
 | `quotapus check` | `[--config <path>]` | Validate the JSON config and resolve the active provider's subscription key without starting the server |
-| `quotapus limits` | `[--config <path>] [--json]` | Query `GET /limits` on the running local gateway and print the report or JSON (`quotapus limits` never reads keys directly) |
+| `quotapus limits` | `[--config <path>] [--json]` | Query `GET /limits` on the local or remote (`QUOTAPUS_REMOTE_URL`) gateway and print the report or JSON including `weeklyEquivalentLeft` and `fitSafetyFactor` (`quotapus limits` never reads keys directly) |
+| `quotapus unreserved` | `add\|list\|remove [...]` | Create, list, or delete one-off unreserved calendar windows (`--start`, `--end`, `--reason`, repeatable `--priority <selector>`) against the local or remote gateway |
+| `quotapus sync-activity` | `[--machine <id>] [--subscription <id>] [--json]` | Extract hour-truncated local OpenCode/Claude timestamps (last 4 weeks, no text or paths) and upload them via `PUT /v1/activity/:machineId` |
 | `quotapus init` | `[--config <path>] [--yes] [--force] [--json]` | Write starter `config.json` (when absent or `--force`), register `tools.quotapus` in `cmoniq-tools.json`, and install bundled skills (refuses without `--yes`) |
 | `quotapus update` | `[--config <path>] [--json]` | Refresh `tools.quotapus` in `cmoniq-tools.json` and bundled skills from the active config without overwriting `config.json` |
 | `quotapus doctor` | `[--config <path>] [--json]` | Verify config validity, active subscription key resolution, `tools.quotapus` registry entry, and bundled skills |
@@ -54,14 +56,16 @@ quotapus <command> [options]
 
 ## HTTP Routes
 
-`quotapus serve` binds strictly to `127.0.0.1:<port>` (loopback only).
+`quotapus serve` binds to `127.0.0.1:<port>` by default. Setting `bindHost` in config or `QUOTAPUS_HOST` to a non-loopback address requires `QUOTAPUS_API_TOKEN` (>= 16 characters) at startup and enforces `Authorization: Bearer` on every route except `GET /health`.
 
 | Route | Purpose |
 | :--- | :--- |
 | `POST /v1/chat/completions` | OpenAI-compatible chat completion proxy for direct tool calls; requires `model` in `allowedModels` and accepts an optional `caller` label for logs (legacy `tool` field is read as `caller`) |
 | `GET /v1/models` | Returns the OpenAI-style model list currently allowed by live configuration without calling any provider |
-| `GET /limits` | Returns the room left across every tracked subscription window (`shareLeft`, `resetAt`, `readAt`, `status`), or `state: "unknown"` with the explicit reason |
-| `GET /health` | Returns `200 OK` while the gateway is running |
+| `GET /limits` | Returns the room left across every tracked subscription window (`shareLeft`, `fiveHourMax`, `weeklyEquivalentLeft`, `resetAt`, `readAt`, `status`) plus `fitSafetyFactor`, or `state: "unknown"` with the explicit reason |
+| `GET /v1/unreserved-windows` · `POST /v1/unreserved-windows` · `DELETE /v1/unreserved-windows/:id` | List, add, or remove one-off unreserved calendar windows with ordered `priorities` selectors; mutations trigger immediate debounced replanning |
+| `GET /v1/activity` · `PUT /v1/activity/:machineId` | Inspect or upload per-machine hour-truncated UTC developer-activity timestamps (last 4 weeks only) |
+| `GET /health` | Returns `200 OK` while the gateway is running (unauthenticated for container healthchecks) |
 
 ### Refusals and Upstream Errors
 
@@ -110,6 +114,10 @@ Schema of `~/.config/quotapus/config.json` (shipped template in `config/default.
 | `allowedModels` | Yes | Non-empty list of model names allowed through the gateway |
 | `subscriptionKeys` | Yes | Map of provider names to `@cmoniq/cmoniq-lockodile` secret references |
 | `batchRooms` | No | Optional per-subscription `fiveHourMax` (`(0, 1]`), `room` group name, and explicit `windowOrder` (`"latest-first"` default, `"earliest-first"`, or `"immediate"`) used by **quotapus Pro** |
+| `bindHost` | No | Optional listen interface (default `127.0.0.1`; `QUOTAPUS_HOST` takes precedence). Non-loopback binds require `QUOTAPUS_API_TOKEN` (>= 16 chars) |
+| `fitSafetyFactor` | No | Multiplier (`>= 1`, default `1.05`) applied to task `roomEstimate` during quota fit checks |
+| `batchPriorities` | No | Optional ordered list of task selectors (`{ chain?, project?, model?, taskId? }` or `all`) used to sort normal batch planning before `createdAt` tie-breaking |
+| `stateDir` | No | Optional directory for persisting `unreserved-windows.json` and per-machine `activity/*.json` snapshots (`QUOTAPUS_STATE_DIR` takes precedence; defaults to `$XDG_STATE_HOME/quotapus`) |
 
 - **Live reload:** `ConfigHolder` watches the config directory (200 ms debounce). Valid changes apply immediately to subsequent requests and update the served model list in `~/.config/cmoniq/cmoniq-tools.json`. Invalid reloads are logged as refusals while the previous valid configuration continues serving.
 - See [Served Models](served-models.md) for details on `GET /v1/models` and the `cmoniq-tools.json` registry fallback.

@@ -36,7 +36,7 @@
 - **Why** — Live subscription room before every reset · One governed loopback gateway · Subscription keys stay in one process · Hot-reloading config & zero-dependency callers → [more](#why-quotapus)
 - **Better with** — <img src="./assets/companions/rizzstructions.svg" alt="" width="20" height="20" align="absmiddle" /> rizzstructions · <img src="./assets/companions/tracehound.svg" alt="" width="20" height="20" align="absmiddle" /> tracehound → [gains](#better-with-cmoniq)
 - **Start** — `npm install -g @cmoniq/cmoniq-quotapus` then `quotapus init --yes` → [Get Started](#get-started)
-- **Surface** — `quotapus serve [--config <path>]` · `quotapus check [--config <path>]` · `quotapus limits [--config <path>] [--json]` · `quotapus init [--config <path>] [--yes] [--force] [--json]` · `quotapus update [--config <path>] [--json]` · `quotapus doctor [--config <path>] [--json]` · `quotapus uninstall [--config <path>] [--purge] [--json]` · `quotapus version` / `help` · `POST /v1/chat/completions` · `GET /v1/models` · `GET /limits` · `GET /health` → [Interface Surface](#interface-surface)
+- **Surface** — `quotapus serve [--config <path>]` · `quotapus check [--config <path>]` · `quotapus limits [--config <path>] [--json]` · `quotapus unreserved <subcommand> [...]` · `quotapus sync-activity [--machine <id>] [--subscription <id>] [--json]` · `quotapus init [--config <path>] [--yes] [--force] [--json]` · `quotapus update [--config <path>] [--json]` · `quotapus doctor [--config <path>] [--json]` · `quotapus uninstall [--config <path>] [--purge] [--json]` · `quotapus version` / `help` · `POST /v1/chat/completions` · `GET /v1/models` · `GET /limits` · `GET /health` · `/v1/unreserved-windows` · `/v1/activity` → [Interface Surface](#interface-surface)
 <!-- /generated -->
 
 <!-- diagram-spec: ./assets/architecture.json -->
@@ -121,13 +121,15 @@ quotapus limits --json                                          # 5. Inspect liv
 | :--- | :--- |
 | `quotapus serve [--config <path>]` | Run the loopback HTTP gateway (`127.0.0.1`) with live config hot-reload |
 | `quotapus check [--config <path>]` | Verify config schema and subscription key resolution before starting |
-| `quotapus limits [--config <path>] [--json]` | Query live 5-hour and weekly subscription room and reset times from the running gateway |
+| `quotapus limits [--config <path>] [--json]` | Query live 5-hour and weekly subscription room (including `weeklyEquivalentLeft` on tracked `5h` windows) and resets from the local or remote (`QUOTAPUS_REMOTE_URL`) gateway |
+| `quotapus unreserved <subcommand> [...]` | Manage one-off unreserved calendar windows (`add`, `list`, `remove` with `--start`, `--end`, `--reason`, `--priority`) that bypass developer reserves with `1.05x` whole-task quota protection |
+| `quotapus sync-activity [--machine <id>] [--subscription <id>] [--json]` | Push hour-truncated local OpenCode/Claude active hours to a remote `quotapus` server for multi-machine developer-activity union (`PRQ-BRD-003` safe — timestamps only) |
 | `quotapus init [--config <path>] [--yes] [--force] [--json]` | Write the starter `config.json`, register `tools.quotapus`, and install the bundled skills (refuses without `--yes`) |
 | `quotapus update [--config <path>] [--json]` | Refresh `tools.quotapus` and the bundled skills from the active config without overwriting `config.json` |
 | `quotapus doctor [--config <path>] [--json]` | Verify config validity, key resolution, the `tools.quotapus` registry entry, and the bundled skills |
 | `quotapus uninstall [--config <path>] [--purge] [--json]` | Remove the bundled skills and unregister `tools.quotapus` from `cmoniq-tools.json` (add `--purge` to also delete `config.json`) |
 | `quotapus version` / `help` | Print package version or per-level CLI usage |
-| `POST /v1/chat/completions` · `GET /v1/models` · `GET /limits` · `GET /health` | Loopback OpenAI-compatible gateway, live model list, quota report, and health check |
+| `POST /v1/chat/completions` · `GET /v1/models` · `GET /limits` · `GET /health` · `/v1/unreserved-windows` · `/v1/activity` | OpenAI-compatible gateway, live model list, quota report, health check, unreserved windows, and multi-machine activity sync (bearer auth required whenever bound non-loopback) |
 
 ## Free Core vs. quotapus Pro
 

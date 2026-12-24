@@ -24,6 +24,7 @@ import { withRequestContext } from "@cmoniq/cmoniq-logging"
 import { answerCompletion } from "./completion-route.js"
 import { readLimits } from "./limits.js"
 import { answerJson } from "./http-answer.js"
+import { DEFAULT_BIND_HOST, isAuthorizedBearer } from "./server-auth.js"
 import { VERSION } from "./version.js"
 import type { QuotapusConfig } from "./config.js"
 
@@ -41,6 +42,14 @@ export interface ServerDependencies {
    * with the reason: the tool says what it cannot know and never guesses a number.
    */
   readonly subscriptionKey?: (name: string) => string | undefined
+  /** Optional bearer token enforced on every route except `GET /health` (SRQ-QTP-018). */
+  readonly apiToken?: string
+  /** Optional handler for schedule-input routes (`/v1/unreserved-windows`, `/v1/activity/*`). */
+  readonly extraRoute?: (
+    request: IncomingMessage,
+    response: ServerResponse,
+    path: string,
+  ) => Promise<boolean>
   /** The call to the provider — the tests give their own. */
   readonly fetchImpl?: typeof fetch
 }
@@ -53,14 +62,14 @@ export class QuotapusServer {
   /** What the server needs to answer a request. */
   constructor(private readonly dependencies: ServerDependencies) {}
 
-  /** Listen on the loopback interface and answer the port that was taken. */
-  async listen(port: number): Promise<number> {
+  /** Listen on `host` (defaulting to loopback 127.0.0.1) and answer the port that was taken. */
+  async listen(port: number, host: string = DEFAULT_BIND_HOST): Promise<number> {
     const server = createServer((request, response) => {
       void withRequestContext(request.headers, () => this.handle(request, response))
     })
     await new Promise<void>((resolvePromise, rejectPromise) => {
       server.once("error", rejectPromise)
-      server.listen(port, "127.0.0.1", () => {
+      server.listen(port, host, () => {
         server.removeListener("error", rejectPromise)
         resolvePromise()
       })
@@ -97,9 +106,18 @@ export class QuotapusServer {
 
   /** Answer one request of a caller. */
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
-    const path = (request.url ?? "/").split("?")[0]
+    const path = (request.url ?? "/").split("?")[0] ?? "/"
     if (request.method === "GET" && path === "/health") {
       this.answerHealth(response)
+      return
+    }
+    if (!isAuthorizedBearer(request.headers.authorization, this.dependencies.apiToken)) {
+      this.answerJson(response, 401, {
+        error: {
+          kind: "unauthorized",
+          message: "missing or invalid API authorization token",
+        },
+      })
       return
     }
     if (request.method === "GET" && path === "/limits") {
@@ -112,6 +130,9 @@ export class QuotapusServer {
     }
     if (request.method === "POST" && path === "/v1/chat/completions") {
       await answerCompletion(request, response, this.dependencies)
+      return
+    }
+    if (this.dependencies.extraRoute && (await this.dependencies.extraRoute(request, response, path))) {
       return
     }
     this.answerJson(response, 404, { error: { kind: "not_found", message: `there is no route ${path}` } })

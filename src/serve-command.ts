@@ -11,12 +11,14 @@
  */
 
 import { configIgnoredWarning } from "./cli-refusals.js"
-import { ConfigHolder, type QuotapusConfig } from "./config.js"
+import { ConfigHolder, defaultQuotapusStateDir, type QuotapusConfig } from "./config.js"
 import { loadQuotapusExtension, type QuotapusExtension } from "./extension.js"
 import { readLimits } from "./limits.js"
 import { getLogger } from "./logger.js"
 import { printResult, reportNote, reportWarning } from "./output.js"
+import { createScheduleRouteHandler } from "./schedule-routes.js"
 import type { SecretReader } from "./secrets.js"
+import { resolveServerBind } from "./server-auth.js"
 import { QuotapusServer } from "./server.js"
 import { readKey, readSubscriptionKey } from "./subscription-keys.js"
 
@@ -32,24 +34,52 @@ export interface ServeOptions {
   readonly providerKey: string
   /** Optional explicit extension override (`null` disables automatic probing). */
   readonly extension?: QuotapusExtension | null
+  /** Optional environment override for bind host / bearer token resolution. */
+  readonly env?: NodeJS.ProcessEnv
 }
 
 /** Serve the calls of the tools until the process is asked to stop. */
 export async function serve(options: ServeOptions): Promise<void> {
   const { configPath, config, reader } = options
+  const env = options.env ?? process.env
+  const bind = resolveServerBind(config, env)
+  if (!bind.ok) {
+    throw new Error(bind.reason)
+  }
+
   let providerKey = options.providerKey
   const holder = new ConfigHolder(configPath, config)
+  const scheduleListeners = new Set<() => void>()
+  const notifyScheduleChange = (): void => {
+    for (const listener of scheduleListeners) {
+      try {
+        listener()
+      } catch {
+        // Individual listener failures must not disrupt HTTP route responses.
+      }
+    }
+  }
+  const resolveStateDir = (): string => holder.config.stateDir ?? defaultQuotapusStateDir(env)
+  const extraRoute = createScheduleRouteHandler({
+    stateDir: resolveStateDir,
+    onScheduleChange: notifyScheduleChange,
+  })
+
   const server = new QuotapusServer({
     config: () => holder.config,
     providerKey: () => providerKey,
     // The room left of every subscription needs its own key: the key of the upstream
     // provider serves the calls, the other keys serve the limits.
     subscriptionKey: (name) => readSubscriptionKey(reader, holder.config, name),
+    ...(bind.apiToken ? { apiToken: bind.apiToken } : {}),
+    extraRoute,
   })
-  const port = await server.listen(config.port)
-  printResult(`quotapus listens on 127.0.0.1:${port}`)
+  const port = await server.listen(config.port, bind.host)
+  printResult(`quotapus listens on ${bind.host}:${port}`)
   reportNote("quotapus serves the calls of the tools", "quotapus.serve.started", {
+    host: bind.host,
     port,
+    authenticated: bind.apiToken !== undefined,
     models: config.allowedModels,
   })
 
@@ -87,6 +117,13 @@ export async function serve(options: ServeOptions): Promise<void> {
             subscriptionKey: (name) => readSubscriptionKey(reader, holder.config, name),
           }),
         logger: getLogger(),
+        stateDir: resolveStateDir(),
+        onScheduleChange: (listener) => {
+          scheduleListeners.add(listener)
+          return () => {
+            scheduleListeners.delete(listener)
+          }
+        },
       })
     : () => {}
 

@@ -12,11 +12,23 @@
 
 import { existsSync, readFileSync, watch, type FSWatcher } from "node:fs"
 import { basename, dirname, join } from "node:path"
-import { xdgConfigHome } from "@cmoniq/cmoniq-config"
+import { xdgConfigHome, xdgStateHome } from "@cmoniq/cmoniq-config"
 import { recordServedModels } from "./registry.js"
+import {
+  DEFAULT_FIT_SAFETY_FACTOR,
+  parseTaskPriorityList,
+  type TaskSelector,
+} from "./task-selector.js"
 
 /** The place of the configuration when nobody names another one. */
 export const DEFAULT_CONFIG_PATH = join(xdgConfigHome(), "quotapus", "config.json")
+
+/** Default directory where quotapus persists schedule inputs (unreserved windows, activity snapshots). */
+export function defaultQuotapusStateDir(env: NodeJS.ProcessEnv = process.env): string {
+  const fromEnv = env.QUOTAPUS_STATE_DIR?.trim()
+  if (fromEnv && fromEnv.length > 0) return fromEnv
+  return join(xdgStateHome(env), "quotapus")
+}
 
 /** The time a call to the provider may take, when the configuration names none. */
 export const DEFAULT_TIMEOUT_SECONDS = 120
@@ -62,11 +74,19 @@ export interface BatchRoomConfig {
 /** The configuration of quotapus, as it is in the file. */
 export interface QuotapusConfig {
   readonly port: number
+  /** Optional bind interface override (defaults to 127.0.0.1; QUOTAPUS_HOST takes precedence). */
+  readonly bindHost?: string
   readonly upstream: UpstreamConfig
   readonly allowedModels: readonly string[]
   readonly subscriptionKeys: Readonly<Record<string, string>>
   /** The room of every subscription that offers one. */
   readonly batchRooms: Readonly<Record<string, BatchRoomConfig>>
+  /** Optional ordered priority list of task selectors for normal batch room planning (SRQ-QTP-021). */
+  readonly batchPriorities?: readonly TaskSelector[]
+  /** Multiplier (>= 1, default 1.05) applied to roomEstimate during quota fit checks (SRQ-QTP-019). */
+  readonly fitSafetyFactor?: number
+  /** Optional directory where unreserved windows and multi-machine activity snapshots are stored. */
+  readonly stateDir?: string
 }
 
 /** The result of reading a configuration: the configuration, or the reason it was refused. */
@@ -192,14 +212,59 @@ export function parseConfig(text: string): ConfigResult {
     }
     batchRooms[name] = { fiveHourMax, room: roomName, windowOrder }
   }
+
+  let bindHost: string | undefined
+  if (raw.bindHost !== undefined) {
+    if (typeof raw.bindHost !== "string" || raw.bindHost.trim().length === 0) {
+      return { ok: false, reason: "bindHost must be a non-empty host address" }
+    }
+    bindHost = raw.bindHost.trim()
+  }
+
+  let fitSafetyFactor = DEFAULT_FIT_SAFETY_FACTOR
+  if (raw.fitSafetyFactor !== undefined) {
+    if (
+      typeof raw.fitSafetyFactor !== "number" ||
+      !Number.isFinite(raw.fitSafetyFactor) ||
+      raw.fitSafetyFactor < 1
+    ) {
+      return {
+        ok: false,
+        reason: `fitSafetyFactor must be a finite number >= 1, got ${JSON.stringify(raw.fitSafetyFactor)}`,
+      }
+    }
+    fitSafetyFactor = raw.fitSafetyFactor
+  }
+
+  let batchPriorities: readonly TaskSelector[] | undefined
+  if (raw.batchPriorities !== undefined) {
+    const parsedPriorities = parseTaskPriorityList(raw.batchPriorities, "batchPriorities", {
+      allowEmpty: true,
+    })
+    if (!parsedPriorities.ok) return { ok: false, reason: parsedPriorities.reason }
+    if (parsedPriorities.value.length > 0) batchPriorities = parsedPriorities.value
+  }
+
+  let stateDir: string | undefined
+  if (raw.stateDir !== undefined) {
+    if (typeof raw.stateDir !== "string" || raw.stateDir.trim().length === 0) {
+      return { ok: false, reason: "stateDir must be a non-empty directory path" }
+    }
+    stateDir = raw.stateDir.trim()
+  }
+
   return {
     ok: true,
     config: {
       port,
+      ...(bindHost ? { bindHost } : {}),
       upstream: { baseUrl, provider, timeoutSeconds },
       allowedModels,
       subscriptionKeys,
       batchRooms,
+      ...(batchPriorities ? { batchPriorities } : {}),
+      fitSafetyFactor,
+      ...(stateDir ? { stateDir } : {}),
     },
   }
 }

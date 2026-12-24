@@ -29,6 +29,7 @@
  * 0 (SRQ-QTP-007).
  */
 
+import { QUOTAPUS_SYNC_ACTIVITY_LEVEL, runSyncActivityCommand } from "./activity-command.js"
 import {
   asksForUsage,
   levelUsage,
@@ -42,8 +43,10 @@ import { closeLogger, startLogger } from "./logger.js"
 import { defaultQuotapusConfigPath, runLifecycleCommand } from "./lifecycle-commands.js"
 import { showLimits } from "./limits-command.js"
 import { printResult, reportError, reportNote, reportRefusal } from "./output.js"
+import { resolveRemoteTarget } from "./remote-client.js"
 import { serve } from "./serve-command.js"
 import { createSecretReader, type SecretReader } from "./secrets.js"
+import { resolveServerBind } from "./server-auth.js"
 import { readKey } from "./subscription-keys.js"
 import {
   QUOTAPUS_FEEDBACK_LEVEL,
@@ -52,6 +55,7 @@ import {
   runQuotapusFeedbackCommand,
   runQuotapusTelemetryCommand,
 } from "./telemetry.js"
+import { QUOTAPUS_UNRESERVED_LEVEL, runUnreservedCommand } from "./unreserved-command.js"
 import { uninstallCommand } from "./uninstall-command.js"
 import { VERSION } from "./version.js"
 
@@ -64,6 +68,10 @@ const USAGE = [
   "  quotapus check [--config <path>]   tell whether the process could start",
   "  quotapus limits [--config <path>] [--json]",
   "                                     tell the room left in the subscriptions",
+  "  quotapus unreserved <add|list|remove> [options]",
+  "                                     manage one-off unreserved calendar windows",
+  "  quotapus sync-activity [--machine <id>] [--subscription <id>] [--dry-run] [--json]",
+  "                                     push hour-truncated local activity timestamps",
   "  quotapus init [--config <path>] [--yes] [--force] [--json]",
   "                                     write starter config, register quotapus, and install bundled skills",
   "  quotapus update [--config <path>] [--json]",
@@ -109,6 +117,8 @@ const LEVELS: LevelNode = {
       flags: ["--config", "--json"],
       children: [],
     },
+    QUOTAPUS_UNRESERVED_LEVEL,
+    QUOTAPUS_SYNC_ACTIVITY_LEVEL,
     {
       name: "init",
       summary: "write starter config, register quotapus, and install bundled skills",
@@ -209,8 +219,29 @@ async function run(argv: string[]): Promise<number> {
   if (command === "uninstall") {
     return await uninstallCommand(configPathOf(argv), rest)
   }
+  if (command === "unreserved") {
+    return await runUnreservedCommand(resolved.path[1], rest, explicitConfigPathOf(argv))
+  }
+  if (command === "sync-activity") {
+    return await runSyncActivityCommand(rest, explicitConfigPathOf(argv))
+  }
 
   reportNote("quotapus starts the command of the command line", "quotapus.run.started", { command })
+
+  if (command === "limits") {
+    const target = resolveRemoteTarget({
+      ...(explicitConfigPathOf(argv) ? { explicitConfigPath: explicitConfigPathOf(argv) } : {}),
+    })
+    if (!target.ok) {
+      reportRefusal(
+        configRefusal(target.configPath ?? configPathOf(argv), target.reason),
+        "quotapus.config.refused",
+      )
+      return 1
+    }
+    return await showLimits(target, argv)
+  }
+
   const configPath = configPathOf(argv)
   const loaded = loadConfig(configPath)
   if (!loaded.ok) {
@@ -220,7 +251,11 @@ async function run(argv: string[]): Promise<number> {
   const config = loaded.config
   reportNote("quotapus read the configuration of the file", "quotapus.config.read", { config: configPath })
 
-  if (command === "limits") return await showLimits(config, argv)
+  const bind = resolveServerBind(config, process.env)
+  if (!bind.ok) {
+    reportRefusal(configRefusal(configPath, bind.reason), "quotapus.config.refused")
+    return 1
+  }
 
   let reader: SecretReader
   try {
@@ -243,7 +278,7 @@ async function run(argv: string[]): Promise<number> {
 
   if (command === "check") {
     printResult(
-      `the configuration ${configPath} is valid: quotapus would serve on 127.0.0.1:${config.port}`,
+      `the configuration ${configPath} is valid: quotapus would serve on ${bind.host}:${config.port}`,
     )
     return 0
   }
@@ -252,14 +287,19 @@ async function run(argv: string[]): Promise<number> {
   return 0
 }
 
-/** The path of the configuration: the argument, the environment or the default. */
-function configPathOf(argv: string[]): string {
+/** Explicit `--config` argument if passed on the command line, otherwise undefined. */
+function explicitConfigPathOf(argv: string[]): string | undefined {
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]
     if (argument === "--config" && argv[index + 1]) return argv[index + 1] as string
     if (argument?.startsWith("--config=")) return argument.slice("--config=".length)
   }
-  return defaultQuotapusConfigPath(process.env)
+  return undefined
+}
+
+/** The path of the configuration: the argument, the environment or the default. */
+function configPathOf(argv: string[]): string {
+  return explicitConfigPathOf(argv) ?? defaultQuotapusConfigPath(process.env)
 }
 
 /** The reason of a failure, as a text. */

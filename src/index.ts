@@ -21,10 +21,67 @@ export {
   DEFAULT_WINDOW_ORDER,
   RELOAD_DEBOUNCE_MS,
   WINDOW_ORDERS,
+  defaultQuotapusStateDir,
   loadConfig,
   parseConfig,
 } from "./config.js"
 export type { BatchRoomConfig, ConfigResult, QuotapusConfig, UpstreamConfig, WindowOrder } from "./config.js"
+export {
+  DEFAULT_FIT_SAFETY_FACTOR,
+  firstMatchingPriorityIndex,
+  matchesTaskSelector,
+  parseTaskPriorityList,
+  parseTaskSelector,
+} from "./task-selector.js"
+export type { ParseResult, SelectableTask, TaskSelector } from "./task-selector.js"
+export {
+  DEFAULT_BIND_HOST,
+  MIN_API_TOKEN_LENGTH,
+  isAuthorizedBearer,
+  isLoopbackHost,
+  resolveServerBind,
+} from "./server-auth.js"
+export type { ServerBindResult } from "./server-auth.js"
+export {
+  UNRESERVED_WINDOWS_FILENAME,
+  addUnreservedWindow,
+  parseCreateUnreservedWindow,
+  readUnreservedWindows,
+  removeUnreservedWindow,
+  unreservedWindowsPath,
+} from "./unreserved-store.js"
+export type {
+  AddWindowResult,
+  CreateUnreservedWindowInput,
+  UnreservedWindow,
+} from "./unreserved-store.js"
+export {
+  ACTIVITY_LOOKBACK_MS,
+  ACTIVITY_SUBDIR,
+  activitySnapshotsDir,
+  isValidMachineId,
+  parseMachineActivitySnapshot,
+  readAllMachineActivitySnapshots,
+  readGlobalSubscriptionActivity,
+  readMachineActivitySnapshot,
+  toUtcHourIso,
+  writeMachineActivitySnapshot,
+} from "./activity-store.js"
+export type { GlobalSubscriptionActivity, MachineActivitySnapshot } from "./activity-store.js"
+export {
+  collectLocalActiveHours,
+  defaultLocalClaudeProjectsPath,
+  defaultLocalOpenCodeDatabasePath,
+} from "./local-activity.js"
+export { createScheduleRouteHandler } from "./schedule-routes.js"
+export type { ScheduleRoutesOptions } from "./schedule-routes.js"
+export {
+  REMOTE_REQUEST_TIMEOUT_MS,
+  buildQuotapusHeaders,
+  requestQuotapusJson,
+  resolveRemoteTarget,
+} from "./remote-client.js"
+export type { RemoteJsonReply, RemoteTargetResult } from "./remote-client.js"
 export {
   DEFAULT_EXTENSION_PACKAGE,
   loadQuotapusExtension,

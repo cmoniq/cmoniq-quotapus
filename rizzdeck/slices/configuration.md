@@ -1,5 +1,6 @@
 Config path resolution order: `--config <path>` → `QUOTAPUS_CONFIG` → `~/.config/quotapus/config.json`.
 
-- **Loopback HTTP routes**: `POST /v1/chat/completions` (enforces `allowedModels`; refuses `tools`/`functions`/`tool_choice`), `GET /v1/models` (live allowed model list without calling upstream), `GET /limits`, and `GET /health`.
+- **HTTP routes**: `POST /v1/chat/completions` (enforces `allowedModels`; refuses `tools`/`functions`/`tool_choice`), `GET /v1/models` (live allowed model list without calling upstream), `GET /limits` (includes `weeklyEquivalentLeft` and `fitSafetyFactor`), `GET/POST/DELETE /v1/unreserved-windows`, `GET/PUT /v1/activity`, and `GET /health`. Non-loopback binds (`bindHost` / `QUOTAPUS_HOST`) require `QUOTAPUS_API_TOKEN` (>= 16 chars) and authenticate every route except `/health`.
+- **Planning options**: configure optional `fitSafetyFactor` (default `1.05`), global `batchPriorities`, and `stateDir` (`QUOTAPUS_STATE_DIR` overrides) for persisting unreserved windows and per-machine activity snapshots.
 - **Secret isolation**: configure `subscriptionKeys.<provider>` using `sops://PATH#KEY`, `env://NAME`, or `file://PATH` (`chmod 600`). Never paste or log raw API keys in config files or terminal output.
 - **Hot reload**: editing `allowedModels` in `config.json` applies to subsequent calls within 200 ms and updates `cmoniq-tools.json`; malformed edits are logged and ignored so the previous valid config stays active.

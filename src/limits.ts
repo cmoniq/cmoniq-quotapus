@@ -10,6 +10,7 @@
  */
 
 import type { QuotapusConfig } from "./config.js"
+import { DEFAULT_FIT_SAFETY_FACTOR } from "./task-selector.js"
 import { readTokenPlan, type PlanWindow } from "./token-plan.js"
 
 /** The state of a subscription or of one of its windows. */
@@ -34,6 +35,10 @@ export interface LimitsWindow {
   readonly total?: number
   /** The share that is left — a number between 0 and 1. */
   readonly shareLeft?: number
+  /** Configured weekly share ceiling of one 5-hour window when batchRooms names this window (SRQ-QTP-018). */
+  readonly fiveHourMax?: number
+  /** Weekly-equivalent remaining share (`shareLeft * fiveHourMax`) for a tracked 5-hour window (SRQ-QTP-018). */
+  readonly weeklyEquivalentLeft?: number
   /** The time of the next reset of the window. */
   readonly resetAt?: string
   /** The status of the window, as the provider names it. */
@@ -60,6 +65,8 @@ export interface LimitsSubscription {
 export interface LimitsAnswer {
   /** The time when the values were read. */
   readonly readAt: string
+  /** Configured fit safety multiplier (>= 1, default 1.05) for callers performing quota fit checks. */
+  readonly fitSafetyFactor?: number
   readonly subscriptions: readonly LimitsSubscription[]
 }
 
@@ -106,7 +113,11 @@ export async function readLimits(dependencies: LimitsDependencies): Promise<Limi
   for (const subscription of subscriptionsOf(config)) {
     subscriptions.push(await readSubscription(subscription, config, dependencies, readAt))
   }
-  return { readAt, subscriptions }
+  return {
+    readAt,
+    fitSafetyFactor: config.fitSafetyFactor ?? DEFAULT_FIT_SAFETY_FACTOR,
+    subscriptions,
+  }
 }
 
 /**
@@ -170,12 +181,13 @@ async function readSubscription(
 
   const plan = readTokenPlan(answer.body, readAt)
   if (!plan.ok) return unknown(plan.reason)
+  const batchRoom = config.batchRooms[subscription.id]
   return {
     id: subscription.id,
     label: subscription.label,
     state: "known",
     ...(plan.note ? { note: plan.note } : {}),
-    windows: windowsOf(plan.windows, readAt),
+    windows: windowsOf(plan.windows, readAt, batchRoom),
   }
 }
 
@@ -185,21 +197,41 @@ async function readSubscription(
  * The time of the reading is the time of the whole answer: every window was read at the
  * same moment, and the moment is what makes two readings comparable.
  */
-function windowsOf(plan: readonly PlanWindow[], readAt: string): readonly LimitsWindow[] {
-  return plan.map((window) => ({
-    id: `${window.model}:${window.window}`,
-    model: window.model,
-    window: window.window,
-    state: window.reason ? "unknown" : "known",
-    ...(window.reason ? { reason: window.reason } : {}),
-    ...(window.left === undefined ? {} : { left: window.left }),
-    ...(window.total === undefined ? {} : { total: window.total }),
-    ...(window.used === undefined ? {} : { used: window.used }),
-    ...(window.shareLeft === undefined ? {} : { shareLeft: window.shareLeft }),
-    ...(window.resetAt === undefined ? {} : { resetAt: window.resetAt }),
-    ...(window.status === undefined ? {} : { status: window.status }),
-    readAt,
-  }))
+function windowsOf(
+  plan: readonly PlanWindow[],
+  readAt: string,
+  batchRoom?: { readonly fiveHourMax: number; readonly room: string },
+): readonly LimitsWindow[] {
+  return plan.map((window) => {
+    const id = `${window.model}:${window.window}`
+    const enrichFiveHour =
+      batchRoom !== undefined &&
+      !window.reason &&
+      id === `${batchRoom.room}:5h` &&
+      window.shareLeft !== undefined
+    const clampedShare =
+      window.shareLeft !== undefined ? Math.max(0, Math.min(1, window.shareLeft)) : undefined
+    return {
+      id,
+      model: window.model,
+      window: window.window,
+      state: window.reason ? "unknown" : "known",
+      ...(window.reason ? { reason: window.reason } : {}),
+      ...(window.left === undefined ? {} : { left: window.left }),
+      ...(window.total === undefined ? {} : { total: window.total }),
+      ...(window.used === undefined ? {} : { used: window.used }),
+      ...(window.shareLeft === undefined ? {} : { shareLeft: window.shareLeft }),
+      ...(enrichFiveHour && clampedShare !== undefined
+        ? {
+            fiveHourMax: batchRoom.fiveHourMax,
+            weeklyEquivalentLeft: clampedShare * batchRoom.fiveHourMax,
+          }
+        : {}),
+      ...(window.resetAt === undefined ? {} : { resetAt: window.resetAt }),
+      ...(window.status === undefined ? {} : { status: window.status }),
+      readAt,
+    }
+  })
 }
 
 /** The result of the call of the provider. */

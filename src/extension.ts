@@ -23,6 +23,10 @@ export interface QuotapusExtensionContext {
   readonly readLimits: () => Promise<LimitsAnswer>
   /** Shared cmon-logging logger for the active run. */
   readonly logger: Logger
+  /** Directory holding persisted unreserved windows and multi-machine activity snapshots. */
+  readonly stateDir?: string
+  /** Subscribe to mutations of schedule inputs (unreserved windows, activity snapshots) for immediate replan. */
+  readonly onScheduleChange?: (listener: () => void) => () => void
 }
 
 /** An optional runtime extension hosted by `quotapus serve`. */
