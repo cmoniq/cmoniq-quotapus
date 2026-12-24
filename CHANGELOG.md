@@ -2,6 +2,20 @@
 
 All notable changes to `@cmoniq/cmoniq-quotapus` are documented in this file.
 
+## 0.5.0 - 2026-12-24
+
+### Added
+
+- Add opt-in telemetry (`quotapus telemetry`), feedback submission (`quotapus feedback`), `doctor` telemetry status, opt-in lifecycle pulses, local usage recording, and `rizzplay` `pushFunction` integration.
+
+### Changed
+
+- Require `@cmoniq/cmoniq-config` `^0.5.0` and `@cmoniq/cmoniq-logging` `^0.7.0`.
+
+### Documentation
+
+- Document `quotapus telemetry` and `quotapus feedback` across `README.md`, `docs/reference.md`, and `llms.txt`.
+
 ## 0.4.1 - 2026-12-23
 
 ### Fixed
