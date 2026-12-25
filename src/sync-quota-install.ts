@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { writeJsonConfigAtomic, xdgConfigHome } from "@cmoniq/cmoniq-config"
+import { writeJsonConfigAtomic } from "@cmoniq/cmoniq-config"
 import {
   DEFAULT_SYNC_INTERVAL_MINUTES,
   LAUNCHD_SYNC_LABEL,
@@ -19,6 +19,8 @@ import {
   QUOTAPUS_CLAUDE_STATUSLINE_COMMAND,
   SYSTEMD_SYNC_UNIT_NAME,
   claudeSettingsPath,
+  defaultRemoteEnvPath,
+  detectConfiguredRemoteUrl,
   detectQuotaCollectorBinaries,
   inspectSyncQuotaSetup,
   isExecutableAvailable,
@@ -29,6 +31,7 @@ import {
   renderSystemdSyncTimer,
   resolveUserHome,
   systemdSyncPaths,
+  type ConfiguredRemoteGateway,
   type DetectedCollectorBinary,
   type SyncQuotaSetupInspection,
 } from "./sync-quota-schedule.js"
@@ -41,6 +44,8 @@ export {
   QUOTAPUS_CLAUDE_STATUSLINE_COMMAND,
   SYSTEMD_SYNC_UNIT_NAME,
   claudeSettingsPath,
+  defaultRemoteEnvPath,
+  detectConfiguredRemoteUrl,
   detectQuotaCollectorBinaries,
   inspectSyncQuotaSetup,
   isExecutableAvailable,
@@ -49,7 +54,7 @@ export {
   renderSystemdSyncService,
   renderSystemdSyncTimer,
 }
-export type { DetectedCollectorBinary, SyncQuotaSetupInspection }
+export type { ConfiguredRemoteGateway, DetectedCollectorBinary, SyncQuotaSetupInspection }
 
 /** Injectable command runner for unit-testing `systemctl` / `launchctl` without touching the host. */
 export type ScheduleCommandRunner = (
@@ -194,7 +199,7 @@ export function installSyncQuotaSchedule(
   }
 
   const settingsFile = claudeSettingsPath(env)
-  const defaultEnvFile = join(xdgConfigHome(env), "quotapus", "remote.env")
+  const defaultEnvFile = defaultRemoteEnvPath(env)
   const envFile =
     options.envFile?.trim() || (existsSync(defaultEnvFile) ? defaultEnvFile : undefined)
 

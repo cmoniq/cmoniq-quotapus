@@ -330,6 +330,44 @@ describe("SRQ-QTP-026: turnkey workstation quota freshness and doctor checks", (
       assert.equal(allStale.ok, false)
       assert.match(allStale.detail, /stale \(>30m\)/)
 
+      // Remote mode (remote.env / QUOTAPUS_REMOTE_URL) skips stale local-file warnings and sanitizes URL origin.
+      const remoteDir = join(env.XDG_CONFIG_HOME!, "quotapus")
+      mkdirSync(remoteDir, { recursive: true })
+      writeFileSync(
+        join(remoteDir, "remote.env"),
+        'QUOTAPUS_REMOTE_URL="http://192.0.2.10:8791"\nQUOTAPUS_MARKER="do-not-leak-marker"\n',
+        "utf8",
+      )
+      const viaRemoteEnv = checkQuotaFreshnessDoctor({ stateDir, env: { ...env, PATH: fakeBin }, now, platform: "linux" })
+      assert.equal(viaRemoteEnv.ok, true)
+      assert.match(viaRemoteEnv.detail, /remote gateway configured at http:\/\/192\.0\.2\.10:8791 \(via remote\.env\)/)
+      assert.equal(viaRemoteEnv.detail.includes("stale"), false)
+      assert.equal(viaRemoteEnv.detail.includes("do-not-leak-marker"), false)
+      assert.equal(viaRemoteEnv.remediation, "quotapus sync-quota install --yes")
+
+      const viaEnvVar = checkQuotaFreshnessDoctor({
+        stateDir,
+        env: {
+          ...env,
+          QUOTAPUS_REMOTE_URL: ["https://", "alice", ":", "hidden", "@", "quota.example.test:8791/extra?k=v"].join(""),
+        },
+        now,
+        platform: "linux",
+      })
+      assert.equal(viaEnvVar.ok, true)
+      assert.match(viaEnvVar.detail, /https:\/\/quota\.example\.test:8791 \(via env\)/)
+      assert.equal(viaEnvVar.detail.includes("hidden"), false)
+
+      // Loopback QUOTAPUS_REMOTE_URL still inspects local snapshots normally.
+      const viaLoopback = checkQuotaFreshnessDoctor({
+        stateDir,
+        env: { ...env, QUOTAPUS_REMOTE_URL: "http://127.0.0.1:8791" },
+        now,
+        platform: "linux",
+      })
+      assert.equal(viaLoopback.ok, false)
+      rmSync(join(remoteDir, "remote.env"))
+
       recordQuotaSnapshot(stateDir, {
         subscription: "claude",
         label: "Claude",

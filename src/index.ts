@@ -149,6 +149,8 @@ export {
   QUOTAPUS_CLAUDE_STATUSLINE_COMMAND,
   SYSTEMD_SYNC_UNIT_NAME,
   claudeSettingsPath,
+  defaultRemoteEnvPath,
+  detectConfiguredRemoteUrl,
   detectQuotaCollectorBinaries,
   inspectSyncQuotaSetup,
   installSyncQuotaSchedule,
@@ -160,6 +162,7 @@ export {
   uninstallSyncQuotaSchedule,
 } from "./sync-quota-install.js"
 export type {
+  ConfiguredRemoteGateway,
   DetectedCollectorBinary,
   InstallSyncQuotaOptions,
   ScheduleCommandRunner,

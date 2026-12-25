@@ -9,7 +9,7 @@
 import { readCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
 import { readAllQuotaSnapshots } from "./quota-store.js"
 import { rizzstructionsServiceUrl } from "./rizzstructions-publish.js"
-import { inspectSyncQuotaSetup } from "./sync-quota-install.js"
+import { detectConfiguredRemoteUrl, inspectSyncQuotaSetup } from "./sync-quota-install.js"
 import type { DoctorCheck } from "./lifecycle-commands.js"
 
 /** Freshness threshold matching rizzstructions' `quota-advice` staleness guard (30 minutes). */
@@ -45,6 +45,17 @@ export function checkQuotaFreshnessDoctor(options: {
       : setup.claudeStatusLine === "custom"
         ? "custom claude statusLine"
         : "claude statusLine not wired"
+
+  const remoteGateway = detectConfiguredRemoteUrl(options.env)
+  if (remoteGateway) {
+    const needsSetup = detectedClis.length > 0 && !setup.scheduleInstalled
+    return {
+      name: "quota-freshness",
+      ok: true,
+      detail: `remote gateway configured at ${remoteGateway.url} (via ${remoteGateway.source}); snapshots are stored on the remote server (${cliSummary}; ${scheduleSummary}; ${claudeSummary})`,
+      ...(needsSetup ? { remediation: "quotapus sync-quota install --yes" } : {}),
+    }
+  }
 
   if (snapshots.length === 0) {
     const needsSetup = detectedClis.length > 0 && !setup.scheduleInstalled

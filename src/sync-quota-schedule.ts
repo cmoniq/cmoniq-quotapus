@@ -46,6 +46,12 @@ export interface SyncQuotaSetupInspection {
   readonly claudeSettingsPath: string
 }
 
+/** Sanitized non-loopback remote quotapus gateway discovered from env or `remote.env`. */
+export interface ConfiguredRemoteGateway {
+  readonly url: string
+  readonly source: "env" | "remote.env"
+}
+
 /** Resolve the user's home directory from `env.HOME` or OS fallback. */
 export function resolveUserHome(env: NodeJS.ProcessEnv = process.env): string {
   return env.HOME?.trim() || homedir()
@@ -68,6 +74,68 @@ export function systemdSyncPaths(env: NodeJS.ProcessEnv): {
     service: join(dir, `${SYSTEMD_SYNC_UNIT_NAME}.service`),
     timer: join(dir, `${SYSTEMD_SYNC_UNIT_NAME}.timer`),
   }
+}
+
+/** Resolve the default optional `remote.env` file for `quotapus sync-quota`. */
+export function defaultRemoteEnvPath(env: NodeJS.ProcessEnv = process.env): string {
+  return join(xdgConfigHome(env), "quotapus", "remote.env")
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  const bare = hostname.toLowerCase().replace(/^\[|\]$/g, "")
+  return bare === "localhost" || bare === "::1" || bare === "0.0.0.0" || bare.startsWith("127.")
+}
+
+function parseNonLoopbackOrigin(raw: string): string | undefined {
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined
+    if (isLoopbackHost(parsed.hostname)) return undefined
+    return parsed.origin
+  } catch {
+    return undefined
+  }
+}
+
+function unquoteEnvValue(raw: string): string {
+  const trimmed = raw.trim()
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
+  ) {
+    return trimmed.slice(1, -1).trim()
+  }
+  const commentIdx = trimmed.indexOf(" #")
+  return (commentIdx === -1 ? trimmed : trimmed.slice(0, commentIdx)).trim()
+}
+
+/**
+ * Detect a non-loopback remote quotapus gateway from `QUOTAPUS_REMOTE_URL` or `remote.env`.
+ *
+ * Returns only the sanitized origin (`scheme://host[:port]`) and never reads or returns secrets.
+ */
+export function detectConfiguredRemoteUrl(
+  env: NodeJS.ProcessEnv = process.env,
+): ConfiguredRemoteGateway | undefined {
+  const fromEnv = env.QUOTAPUS_REMOTE_URL?.trim()
+  if (fromEnv) {
+    const origin = parseNonLoopbackOrigin(fromEnv)
+    return origin ? { url: origin, source: "env" } : undefined
+  }
+  const envFile = defaultRemoteEnvPath(env)
+  if (!existsSync(envFile)) return undefined
+  try {
+    const lines = readFileSync(envFile, "utf8").split(/\r?\n/)
+    for (const line of lines) {
+      const match = /^\s*(?:export\s+)?QUOTAPUS_REMOTE_URL\s*=\s*(.+)$/.exec(line)
+      if (!match?.[1]) continue
+      const origin = parseNonLoopbackOrigin(unquoteEnvValue(match[1]))
+      if (origin) return { url: origin, source: "remote.env" }
+    }
+  } catch {
+    // Unreadable optional remote.env falls back cleanly to local mode.
+  }
+  return undefined
 }
 
 /** Resolve macOS `launchd` LaunchAgent plist path for `quotapus sync-quota`. */
