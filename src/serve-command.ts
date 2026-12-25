@@ -71,6 +71,7 @@ export async function serve(options: ServeOptions): Promise<void> {
     // The room left of every subscription needs its own key: the key of the upstream
     // provider serves the calls, the other keys serve the limits.
     subscriptionKey: (name) => readSubscriptionKey(reader, holder.config, name),
+    stateDir: resolveStateDir,
     ...(bind.apiToken ? { apiToken: bind.apiToken } : {}),
     extraRoute,
   })
@@ -115,6 +116,7 @@ export async function serve(options: ServeOptions): Promise<void> {
           readLimits({
             config: () => holder.config,
             subscriptionKey: (name) => readSubscriptionKey(reader, holder.config, name),
+            stateDir: resolveStateDir,
           }),
         logger: getLogger(),
         stateDir: resolveStateDir(),

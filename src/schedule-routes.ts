@@ -16,6 +16,7 @@ import {
 } from "./activity-store.js"
 import { answerJson } from "./http-answer.js"
 import { reportNote } from "./output.js"
+import { handleQuotaRoute } from "./quota-routes.js"
 import {
   addUnreservedWindow,
   readUnreservedWindows,
@@ -157,6 +158,17 @@ export function createScheduleRouteHandler(
         return true
       }
       answerJson(response, 405, { error: { kind: "method_not_allowed", message: `${method} not allowed on ${path}` } })
+      return true
+    }
+
+    if (
+      await handleQuotaRoute(request, response, path, {
+        stateDir: options.stateDir,
+        onScheduleChange: options.onScheduleChange,
+        now,
+        readJsonBody,
+      })
+    ) {
       return true
     }
 

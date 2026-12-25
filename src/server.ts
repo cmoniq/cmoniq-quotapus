@@ -44,7 +44,11 @@ export interface ServerDependencies {
   readonly subscriptionKey?: (name: string) => string | undefined
   /** Optional bearer token enforced on every route except `GET /health` (SRQ-QTP-018). */
   readonly apiToken?: string
-  /** Optional handler for schedule-input routes (`/v1/unreserved-windows`, `/v1/activity/*`). */
+  /** Optional state directory holding persisted quota snapshots and JSONL history (SRQ-QTP-022). */
+  readonly stateDir?: () => string
+  /** Optional clock override for deterministic staleness tests. */
+  readonly now?: () => Date
+  /** Optional handler for schedule-input routes (`/v1/unreserved-windows`, `/v1/activity/*`, `/v1/limits/*`). */
   readonly extraRoute?: (
     request: IncomingMessage,
     response: ServerResponse,
@@ -160,6 +164,8 @@ export class QuotapusServer {
     const answer = await readLimits({
       config: () => config,
       subscriptionKey: this.dependencies.subscriptionKey ?? ((): undefined => undefined),
+      ...(this.dependencies.stateDir ? { stateDir: this.dependencies.stateDir } : {}),
+      ...(this.dependencies.now ? { now: this.dependencies.now } : {}),
       ...(this.dependencies.fetchImpl ? { fetchImpl: this.dependencies.fetchImpl } : {}),
     })
     this.answerJson(response, 200, answer)

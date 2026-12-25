@@ -26,9 +26,10 @@ quotapus <command> [options]
 | :--- | :--- | :--- |
 | `quotapus serve` | `[--config <path>]` | Start the loopback HTTP server (`127.0.0.1`), watch config for hot reloads, and load any installed extension |
 | `quotapus check` | `[--config <path>]` | Validate the JSON config and resolve the active provider's subscription key without starting the server |
-| `quotapus limits` | `[--config <path>] [--json]` | Query `GET /limits` on the local or remote (`QUOTAPUS_REMOTE_URL`) gateway and print the report or JSON including `weeklyEquivalentLeft` and `fitSafetyFactor` (`quotapus limits` never reads keys directly) |
+| `quotapus limits` | `[--config <path>] [--history] [--subscription <id>] [--since <iso>] [--until <iso>] [--limit <n>] [--json]` | Query `GET /limits` for live subscription room (`weeklyEquivalentLeft` and `fitSafetyFactor`) or `GET /v1/limits/history` (`--history`) on the local or remote (`QUOTAPUS_REMOTE_URL`) gateway (`quotapus limits` never reads keys directly) |
 | `quotapus unreserved` | `add\|list\|remove [...]` | Create, list, or delete one-off unreserved calendar windows (`--start`, `--end`, `--reason`, repeatable `--priority <selector>`) against the local or remote gateway |
 | `quotapus sync-activity` | `[--machine <id>] [--subscription <id>] [--json]` | Extract hour-truncated local OpenCode/Claude timestamps (last 4 weeks, no text or paths) and upload them via `PUT /v1/activity/:machineId` |
+| `quotapus sync-quota` | `[--provider <google\|openai>...] [--from-claude-statusline] [--print-status] [--machine <id>] [--config <path>] [--dry-run] [--json]` | Collect local workstation quotas from `agy usage --json` (Google), `codex app-server` `account/rateLimits/read` (OpenAI), or Claude Code `statusLine` stdin JSON and upload them via `PUT /v1/limits/:subscription` |
 | `quotapus init` | `[--config <path>] [--yes] [--force] [--json]` | Write starter `config.json` (when absent or `--force`), register `tools.quotapus` in `cmoniq-tools.json`, and install bundled skills (refuses without `--yes`) |
 | `quotapus update` | `[--config <path>] [--json]` | Refresh `tools.quotapus` in `cmoniq-tools.json` and bundled skills from the active config without overwriting `config.json` |
 | `quotapus doctor` | `[--config <path>] [--json]` | Verify config validity, active subscription key resolution, `tools.quotapus` registry entry, and bundled skills |
@@ -62,7 +63,9 @@ quotapus <command> [options]
 | :--- | :--- |
 | `POST /v1/chat/completions` | OpenAI-compatible chat completion proxy for direct tool calls; requires `model` in `allowedModels` and accepts an optional `caller` label for logs (legacy `tool` field is read as `caller`) |
 | `GET /v1/models` | Returns the OpenAI-style model list currently allowed by live configuration without calling any provider |
-| `GET /limits` | Returns the room left across every tracked subscription window (`shareLeft`, `fiveHourMax`, `weeklyEquivalentLeft`, `resetAt`, `readAt`, `status`) plus `fitSafetyFactor`, or `state: "unknown"` with the explicit reason |
+| `GET /limits` | Returns the room left across every tracked and reported subscription window (`shareLeft`, `fiveHourMax`, `weeklyEquivalentLeft`, `resetAt`, `readAt`, `status`, `source`) plus `fitSafetyFactor`, marking stale or past-reset windows as `state: "unknown"` with the explicit reason |
+| `GET /v1/limits/:subscription` · `PUT /v1/limits/:subscription` | Inspect or ingest normalized provider quota snapshots (strict key allowlist, persisted atomically under `<stateDir>/quota-snapshots/`, appended to `<stateDir>/quota-history/<YYYY-MM>.jsonl` on change or 15-minute heartbeat, and logged as `quotapus.quota.recorded`) |
+| `GET /v1/limits/history` | Query chronological recorded quota history with optional `?subscription=<id>&since=<iso>&until=<iso>&limit=<n>` filters |
 | `GET /v1/unreserved-windows` · `POST /v1/unreserved-windows` · `DELETE /v1/unreserved-windows/:id` | List, add, or remove one-off unreserved calendar windows with ordered `priorities` selectors; mutations trigger immediate debounced replanning |
 | `GET /v1/activity` · `PUT /v1/activity/:machineId` | Inspect or upload per-machine hour-truncated UTC developer-activity timestamps (last 4 weeks only) |
 | `GET /health` | Returns `200 OK` while the gateway is running (unauthenticated for container healthchecks) |
@@ -117,7 +120,7 @@ Schema of `~/.config/quotapus/config.json` (shipped template in `config/default.
 | `bindHost` | No | Optional listen interface (default `127.0.0.1`; `QUOTAPUS_HOST` takes precedence). Non-loopback binds require `QUOTAPUS_API_TOKEN` (>= 16 chars) |
 | `fitSafetyFactor` | No | Multiplier (`>= 1`, default `1.05`) applied to task `roomEstimate` during quota fit checks |
 | `batchPriorities` | No | Optional ordered list of task selectors (`{ chain?, project?, model?, taskId? }` or `all`) used to sort normal batch planning before `createdAt` tie-breaking |
-| `stateDir` | No | Optional directory for persisting `unreserved-windows.json` and per-machine `activity/*.json` snapshots (`QUOTAPUS_STATE_DIR` takes precedence; defaults to `$XDG_STATE_HOME/quotapus`) |
+| `stateDir` | No | Optional directory for persisting `unreserved-windows.json`, per-machine `activity/*.json` snapshots, latest `quota-snapshots/*.json`, and monthly `quota-history/<YYYY-MM>.jsonl` archives (`QUOTAPUS_STATE_DIR` takes precedence; defaults to `$XDG_STATE_HOME/quotapus`) |
 
 - **Live reload:** `ConfigHolder` watches the config directory (200 ms debounce). Valid changes apply immediately to subsequent requests and update the served model list in `~/.config/cmoniq/cmoniq-tools.json`. Invalid reloads are logged as refusals while the previous valid configuration continues serving.
 - See [Served Models](served-models.md) for details on `GET /v1/models` and the `cmoniq-tools.json` registry fallback.
@@ -134,10 +137,20 @@ Only `quotapus serve` (and `quotapus check`) resolves secret references via `@cm
 | `file://PATH` | Local file readable by owner only (mode `600`) |
 | `sops://PATH#KEY` | SOPS-encrypted file |
 
-### Subscription Room Tracking (`GET /limits`)
+### Subscription Room Tracking (`GET /limits` & Multi-Provider Recording)
 
-- **MiniMax:** Calls `GET {baseUrl}/token_plan/remains` with the resolved bearer token and parses `model_remains` for both 5-hour (`current_interval_*`) and weekly (`current_weekly_*`) windows (`shareLeft`, `resetAt`, `status`, plus `used`/`left`/`total` when count-limited). If an upstream response changes shape, the window becomes `unknown` with the discovered field names as diagnostic evidence.
-- **Non-API subscriptions (e.g., Claude, Google):** Reported explicitly as `state: "unknown"` with the reason so one opaque subscription never hides readable subscriptions.
+- **MiniMax:** Calls `GET {baseUrl}/token_plan/remains` with the resolved bearer token and parses `model_remains` for both 5-hour (`current_interval_*`) and weekly (`current_weekly_*`) windows (`shareLeft`, `resetAt`, `status`, plus `used`/`left`/`total` when count-limited). Known polls are also recorded into `quota-snapshots/` and `quota-history/`. If an upstream response changes shape, the window becomes `unknown` with the discovered field names as diagnostic evidence.
+- **Google (Antigravity) & OpenAI (Codex):** Run `quotapus sync-quota` on a developer workstation (or on a `systemd --user` timer) to read `agy usage --json` and `codex -s read-only -a never app-server` (`account/rateLimits/read`) and push normalized windows to `PUT /v1/limits/google` and `PUT /v1/limits/openai`.
+- **Claude (Claude Code `statusLine`):** Configure `~/.claude/settings.json` with a `statusLine` command piping into `quotapus sync-quota --from-claude-statusline --print-status` (fails open for the TUI status bar if `quotapus` is unreachable and strips all local paths/metadata before pushing `PUT /v1/limits/claude`):
+  ```json
+  {
+    "statusLine": {
+      "type": "command",
+      "command": "quotapus sync-quota --from-claude-statusline --print-status"
+    }
+  }
+  ```
+- **Honest staleness & resets:** Reported snapshots older than 24 hours become `state: "unknown"`. Individual windows whose `resetAt <= now` become `state: "unknown"` with an explicit reason while still-valid sibling windows (such as a weekly bucket) remain `state: "known"`. Subscriptions with no reported snapshot yet remain `state: "unknown"` with the reason.
 
 ---
 

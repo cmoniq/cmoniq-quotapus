@@ -22,6 +22,9 @@ const LEVELS: readonly (readonly string[])[] = [
   ["serve"],
   ["check"],
   ["limits"],
+  ["unreserved"],
+  ["sync-activity"],
+  ["sync-quota"],
   ["init"],
   ["update"],
   ["doctor"],
@@ -95,7 +98,11 @@ test("TST-HRN-094: an unknown flag is refused, named, and answered with the flag
   if (!atLimits.stderr.includes("unknown flag: --bogus")) {
     throw new Error(`the unknown flag was not named: ${atLimits.stderr}`)
   }
-  if (!atLimits.stderr.includes("flags of this level: --config, --json")) {
+  if (
+    !atLimits.stderr.includes(
+      "flags of this level: --config, --history, --subscription, --since, --until, --limit, --json",
+    )
+  ) {
     throw new Error(`the refusal did not list the flags of the level: ${atLimits.stderr}`)
   }
   // The refusal carries its verdict and its way out (write-good-error-messages).

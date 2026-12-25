@@ -30,6 +30,7 @@
  */
 
 import { QUOTAPUS_SYNC_ACTIVITY_LEVEL, runSyncActivityCommand } from "./activity-command.js"
+import { QUOTAPUS_SYNC_QUOTA_LEVEL, runSyncQuotaCommand } from "./sync-quota-command.js"
 import {
   asksForUsage,
   levelUsage,
@@ -66,12 +67,14 @@ const USAGE = [
   "usage:",
   "  quotapus serve [--config <path>]   serve the calls of the tools",
   "  quotapus check [--config <path>]   tell whether the process could start",
-  "  quotapus limits [--config <path>] [--json]",
-  "                                     tell the room left in the subscriptions",
+  "  quotapus limits [--config <path>] [--history] [--subscription <id>] [--since <iso>] [--until <iso>] [--limit <n>] [--json]",
+  "                                     tell the room left or recorded history in the subscriptions",
   "  quotapus unreserved <add|list|remove> [options]",
   "                                     manage one-off unreserved calendar windows",
   "  quotapus sync-activity [--machine <id>] [--subscription <id>] [--dry-run] [--json]",
   "                                     push hour-truncated local activity timestamps",
+  "  quotapus sync-quota [--provider <google|openai>...] [--from-claude-statusline] [--print-status] [--dry-run] [--json]",
+  "                                     collect local CLI or Claude statusLine quotas and push to quotapus",
   "  quotapus init [--config <path>] [--yes] [--force] [--json]",
   "                                     write starter config, register quotapus, and install bundled skills",
   "  quotapus update [--config <path>] [--json]",
@@ -112,13 +115,14 @@ const LEVELS: LevelNode = {
     },
     {
       name: "limits",
-      summary: "tell the room left in the subscriptions",
-      usage: "[--config <path>] [--json]",
-      flags: ["--config", "--json"],
+      summary: "tell the room left or recorded history in the subscriptions",
+      usage: "[--config <path>] [--history] [--subscription <id>] [--since <iso>] [--until <iso>] [--limit <n>] [--json]",
+      flags: ["--config", "--history", "--subscription", "--since", "--until", "--limit", "--json"],
       children: [],
     },
     QUOTAPUS_UNRESERVED_LEVEL,
     QUOTAPUS_SYNC_ACTIVITY_LEVEL,
+    QUOTAPUS_SYNC_QUOTA_LEVEL,
     {
       name: "init",
       summary: "write starter config, register quotapus, and install bundled skills",
@@ -224,6 +228,9 @@ async function run(argv: string[]): Promise<number> {
   }
   if (command === "sync-activity") {
     return await runSyncActivityCommand(rest, explicitConfigPathOf(argv))
+  }
+  if (command === "sync-quota") {
+    return await runSyncQuotaCommand(rest, explicitConfigPathOf(argv))
   }
 
   reportNote("quotapus starts the command of the command line", "quotapus.run.started", { command })

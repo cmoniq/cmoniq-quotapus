@@ -97,6 +97,44 @@ export { callProvider } from "./upstream.js"
 export type { UpstreamCall, UpstreamErrorKind, UpstreamFailure, UpstreamOk, UpstreamResult } from "./upstream.js"
 export { closeLogger, createQuotapusLogger, getLogger, setLogger, startLogger } from "./logger.js"
 export { reportError, reportNote, reportRefusal, reportWarning } from "./output.js"
+export {
+  DEFAULT_QUOTA_HISTORY_LIMIT,
+  MAX_QUOTA_HISTORY_LIMIT,
+  QUOTA_HISTORY_HEARTBEAT_MS,
+  QUOTA_HISTORY_SUBDIR,
+  QUOTA_SNAPSHOTS_SUBDIR,
+  defaultSubscriptionLabel,
+  isValidSubscriptionId,
+  parseReportedQuotaSnapshot,
+  quotaHistoryDir,
+  quotaSnapshotsDir,
+  readAllQuotaSnapshots,
+  readQuotaHistory,
+  readQuotaSnapshot,
+  recordQuotaSnapshot,
+} from "./quota-store.js"
+export type {
+  QuotaHistoryEntry,
+  QuotaHistoryQuery,
+  QuotaSnapshotInput,
+  RecordQuotaResult,
+  ReportedQuotaWindow,
+  StoredQuotaSnapshot,
+} from "./quota-store.js"
+export { DEFAULT_REPORTED_QUOTA_MAX_AGE_MS, evaluateQuotaSnapshot } from "./quota-evaluate.js"
+export {
+  DEFAULT_COLLECTOR_TIMEOUT_MS,
+  collectAgyQuota,
+  collectCodexQuota,
+  formatClaudeStatusLine,
+  parseAgyUsageOutput,
+  parseClaudeStatusLineInput,
+  parseCodexRateLimitsResult,
+} from "./quota-collectors.js"
+export type { ClaudeStatusLineParseResult } from "./quota-collectors.js"
+export { handleQuotaRoute } from "./quota-routes.js"
+export type { QuotaRouteOptions } from "./quota-routes.js"
+export { CLI_QUOTA_PROVIDERS, QUOTAPUS_SYNC_QUOTA_LEVEL, runSyncQuotaCommand } from "./sync-quota-command.js"
 export { readLimits } from "./limits.js"
 export type {
   LimitsAnswer,

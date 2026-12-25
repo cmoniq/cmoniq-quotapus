@@ -10,6 +10,12 @@
  */
 
 import type { QuotapusConfig } from "./config.js"
+import { evaluateQuotaSnapshot } from "./quota-evaluate.js"
+import {
+  readAllQuotaSnapshots,
+  recordPolledTokenPlan,
+  type StoredQuotaSnapshot,
+} from "./quota-store.js"
 import { DEFAULT_FIT_SAFETY_FACTOR } from "./task-selector.js"
 import { readTokenPlan, type PlanWindow } from "./token-plan.js"
 
@@ -54,6 +60,10 @@ export interface LimitsSubscription {
   /** The name that the developer knows the subscription by. */
   readonly label: string
   readonly state: LimitsState
+  /** Collector or API source that produced this reading (e.g. "minimax-api", "agy-cli"). */
+  readonly source?: string
+  /** Machine identifier that reported this reading when pushed remotely. */
+  readonly sourceMachine?: string
   /** Why the subscription is unknown. */
   readonly reason?: string
   /** A note about the subscription — the provider may report that its limit is reached. */
@@ -86,12 +96,19 @@ const TRACKED: readonly { readonly id: string; readonly label: string }[] = [
 /** The provider whose subscription reports the room left through a token plan. */
 const TOKEN_PLAN_PROVIDER = "minimax"
 
+/** Source identifier recorded for live MiniMax token-plan API polls. */
+const MINIMAX_API_SOURCE = "minimax-api"
+
 /** What the reading of the room left needs. */
 export interface LimitsDependencies {
   /** The configuration that serves now. */
   readonly config: () => QuotapusConfig
   /** The key of a subscription — undefined when its reference cannot be read. */
   readonly subscriptionKey: (name: string) => string | undefined
+  /** Optional state directory holding persisted reported quota snapshots and JSONL history. */
+  readonly stateDir?: () => string
+  /** Optional override for maximum age of reported snapshots before marking unknown. */
+  readonly reportedMaxAgeMs?: number
   /** The call to the provider — the tests give their own. */
   readonly fetchImpl?: typeof fetch
   /** The time of the reading — the tests give their own. */
@@ -108,10 +125,24 @@ export interface LimitsDependencies {
 export async function readLimits(dependencies: LimitsDependencies): Promise<LimitsAnswer> {
   const config = dependencies.config()
   const now = dependencies.now ?? ((): Date => new Date())
-  const readAt = now().toISOString()
+  const nowDate = now()
+  const readAt = nowDate.toISOString()
+  const stateDir = dependencies.stateDir?.()
+  const reportedSnapshots = stateDir ? readAllQuotaSnapshots(stateDir) : []
+  const snapshotById = new Map(reportedSnapshots.map((snapshot) => [snapshot.subscription, snapshot]))
   const subscriptions: LimitsSubscription[] = []
-  for (const subscription of subscriptionsOf(config)) {
-    subscriptions.push(await readSubscription(subscription, config, dependencies, readAt))
+  for (const subscription of subscriptionsOf(config, reportedSnapshots)) {
+    subscriptions.push(
+      await readSubscription(
+        subscription,
+        config,
+        dependencies,
+        nowDate,
+        readAt,
+        stateDir,
+        snapshotById.get(subscription.id),
+      ),
+    )
   }
   return {
     readAt,
@@ -123,15 +154,22 @@ export async function readLimits(dependencies: LimitsDependencies): Promise<Limi
 /**
  * The subscriptions of the answer.
  *
- * The three of the terms come first — the developer knows them by name. A key in the
- * configuration that names another subscription joins them: the subscriptions of the
- * machine are a fact of the machine, and not a choice of the tool.
+ * The three of the terms come first — the developer knows them by name. Any subscription
+ * key in the configuration or reported snapshot in stateDir joins them so pushed providers
+ * such as OpenAI Codex appear alongside MiniMax, Claude, and Google.
  */
-function subscriptionsOf(config: QuotapusConfig): readonly { id: string; label: string }[] {
+function subscriptionsOf(
+  config: QuotapusConfig,
+  reportedSnapshots: readonly StoredQuotaSnapshot[],
+): readonly { id: string; label: string }[] {
   const found: { id: string; label: string }[] = TRACKED.map((entry) => ({ ...entry }))
   for (const name of Object.keys(config.subscriptionKeys)) {
     if (found.some((subscription) => subscription.id === name)) continue
     found.push({ id: name, label: name })
+  }
+  for (const snapshot of reportedSnapshots) {
+    if (found.some((subscription) => subscription.id === snapshot.subscription)) continue
+    found.push({ id: snapshot.subscription, label: snapshot.label })
   }
   return found
 }
@@ -139,14 +177,18 @@ function subscriptionsOf(config: QuotapusConfig): readonly { id: string; label: 
 /**
  * Read one subscription.
  *
- * A subscription without a token plan is unknown with the reason: the tool says what it
- * cannot know, and it never guesses a number.
+ * MiniMax is polled directly via its token plan API; other subscriptions evaluate their
+ * latest reported snapshot from stateDir (marking stale or past-reset windows unknown) or
+ * report tracked-unknown when no snapshot has been pushed yet.
  */
 async function readSubscription(
   subscription: { readonly id: string; readonly label: string },
   config: QuotapusConfig,
   dependencies: LimitsDependencies,
+  nowDate: Date,
   readAt: string,
+  stateDir: string | undefined,
+  reportedSnapshot: StoredQuotaSnapshot | undefined,
 ): Promise<LimitsSubscription> {
   const unknown = (reason: string): LimitsSubscription => ({
     id: subscription.id,
@@ -157,8 +199,18 @@ async function readSubscription(
   })
 
   if (subscription.id !== TOKEN_PLAN_PROVIDER) {
+    if (reportedSnapshot) {
+      return evaluateQuotaSnapshot(reportedSnapshot, nowDate.getTime(), {
+        ...(dependencies.reportedMaxAgeMs !== undefined
+          ? { maxAgeMs: dependencies.reportedMaxAgeMs }
+          : {}),
+        ...(config.batchRooms[subscription.id]
+          ? { batchRoom: config.batchRooms[subscription.id] }
+          : {}),
+      })
+    }
     return unknown(
-      `the subscription of ${subscription.label} is tracked, but its room left is not reported to a program of the machine: the provider of a tracked subscription reports no limit of a plan that a local tool may read`,
+      `the subscription of ${subscription.label} is tracked, but no quota snapshot has been reported yet (run quotapus sync-quota or push via PUT /v1/limits/${subscription.id})`,
     )
   }
   if (config.upstream.provider !== TOKEN_PLAN_PROVIDER) {
@@ -182,12 +234,17 @@ async function readSubscription(
   const plan = readTokenPlan(answer.body, readAt)
   if (!plan.ok) return unknown(plan.reason)
   const batchRoom = config.batchRooms[subscription.id]
+  const windows = windowsOf(plan.windows, readAt, batchRoom)
+  if (stateDir) {
+    recordPolledTokenPlan(stateDir, subscription, MINIMAX_API_SOURCE, plan.windows, plan.note, nowDate, readAt)
+  }
   return {
     id: subscription.id,
     label: subscription.label,
     state: "known",
+    source: MINIMAX_API_SOURCE,
     ...(plan.note ? { note: plan.note } : {}),
-    windows: windowsOf(plan.windows, readAt, batchRoom),
+    windows,
   }
 }
 
