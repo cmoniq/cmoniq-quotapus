@@ -15,7 +15,8 @@ import {
   type TelemetryDoctorStatus,
 } from "@cmoniq/cmoniq-config"
 import { asOneLine } from "./cli-refusals.js"
-import { loadConfig } from "./config.js"
+import { defaultQuotapusStateDir, loadConfig } from "./config.js"
+import { checkQuotaFreshnessDoctor, checkRizzstructionsDoctor } from "./doctor-freshness.js"
 import { printResult, reportError, reportNote, reportRefusal } from "./output.js"
 import { QUOTAPUS_PACKAGE, QUOTAPUS_TOOL } from "./registry.js"
 import { createSecretReader } from "./secrets.js"
@@ -268,6 +269,9 @@ export function runDoctor(options: { readonly configPath: string; readonly env?:
   }
 
   checks.push(checkSkillsDoctor(options.configPath, env))
+  const stateDir = loaded.ok ? (loaded.config.stateDir ?? defaultQuotapusStateDir(env)) : defaultQuotapusStateDir(env)
+  checks.push(checkQuotaFreshnessDoctor({ stateDir, env }))
+  checks.push(checkRizzstructionsDoctor({ env, registryPath }))
 
   return {
     command: "doctor",

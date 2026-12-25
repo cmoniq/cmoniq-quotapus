@@ -32,7 +32,7 @@ Requires **Node.js >= 22**.
 npm install -g @cmoniq/cmoniq-quotapus
 quotapus init --yes
 
-# 2. Verify config, secret reference, tools registry, and bundled skills
+# 2. Verify config, secret reference, tools registry, bundled skills, quota freshness, and rizzstructions
 quotapus doctor --json
 
 # 3. Validate config and key resolution (fails loudly with the exact cause if anything is wrong)
@@ -71,18 +71,21 @@ Once `quotapus serve` is running on 127.0.0.1, run `quotapus limits --json` and 
 
 ### Record quotas across all providers and view history
 
-`quotapus sync-quota` collects normalized quota windows from local workstation CLIs (Google Antigravity and OpenAI Codex) and pushes them to `PUT /v1/limits/:subscription`, while MiniMax polls live via its token-plan API:
+`quotapus sync-quota` auto-detects installed workstation CLIs (Google Antigravity `agy` and OpenAI Codex `codex`), skips any CLI you do not use cleanly, and pushes normalized windows to `PUT /v1/limits/:subscription`, while MiniMax polls live via its token-plan API:
 
 ```bash
-# Sync all detected local CLI providers
+# Sync all detected local CLI providers once
 quotapus sync-quota
 
-# Pipe Claude Code statusLine JSON into quotapus (strips local paths and fails open)
-quotapus sync-quota --from-claude-statusline --print-status
+# Install an opt-in periodic sync schedule (every 10 minutes by default; Linux systemd --user or macOS launchd)
+# Add --claude-statusline to wire Claude Code's statusLine without overwriting custom user settings
+quotapus sync-quota install --yes --claude-statusline
 
 # Inspect recorded quota history across providers
 quotapus limits --history --limit 20
 ```
+
+To remove the periodic timer and quotapus-managed Claude `statusLine` later, run `quotapus sync-quota uninstall` (also run automatically by `quotapus uninstall`).
 
 ### Get manual-task advice and dismissible in-chat nudges
 
@@ -145,7 +148,7 @@ quotapus uninstall
 npm uninstall -g @cmoniq/cmoniq-quotapus
 ```
 
-`quotapus uninstall` removes bundled skills and the `tools.quotapus` entry from `~/.config/cmoniq/cmoniq-tools.json` while keeping `~/.config/quotapus/config.json` and log archives under `~/.local/state/cmon-logging/quotapus/` intact. Pass `quotapus uninstall --purge` if you also want to delete `config.json`.
+`quotapus uninstall` removes bundled skills, any quotapus-managed `sync-quota` timer or Claude `statusLine` entry (preserving custom user settings), and the `tools.quotapus` entry from `~/.config/cmoniq/cmoniq-tools.json` while keeping `~/.config/quotapus/config.json` and log archives under `~/.local/state/cmon-logging/quotapus/` intact. Pass `quotapus uninstall --purge` if you also want to delete `config.json`.
 
 <!-- generated: public-kit.docs-footer -->
 ---

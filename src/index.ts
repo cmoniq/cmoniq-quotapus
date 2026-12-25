@@ -136,6 +136,44 @@ export { handleQuotaRoute } from "./quota-routes.js"
 export type { QuotaRouteOptions } from "./quota-routes.js"
 export { CLI_QUOTA_PROVIDERS, QUOTAPUS_SYNC_QUOTA_LEVEL, runSyncQuotaCommand } from "./sync-quota-command.js"
 export {
+  QUOTAPUS_SYNC_QUOTA_INSTALL_LEVEL,
+  QUOTAPUS_SYNC_QUOTA_UNINSTALL_LEVEL,
+  runSyncQuotaInstallCommand,
+  runSyncQuotaUninstallCommand,
+} from "./sync-quota-install-cli.js"
+export {
+  DEFAULT_SYNC_INTERVAL_MINUTES,
+  LAUNCHD_SYNC_LABEL,
+  MAX_SYNC_INTERVAL_MINUTES,
+  MIN_SYNC_INTERVAL_MINUTES,
+  QUOTAPUS_CLAUDE_STATUSLINE_COMMAND,
+  SYSTEMD_SYNC_UNIT_NAME,
+  claudeSettingsPath,
+  detectQuotaCollectorBinaries,
+  inspectSyncQuotaSetup,
+  installSyncQuotaSchedule,
+  isExecutableAvailable,
+  readClaudeStatusLineState,
+  renderLaunchdSyncPlist,
+  renderSystemdSyncService,
+  renderSystemdSyncTimer,
+  uninstallSyncQuotaSchedule,
+} from "./sync-quota-install.js"
+export type {
+  DetectedCollectorBinary,
+  InstallSyncQuotaOptions,
+  ScheduleCommandRunner,
+  SyncQuotaInstallOutcome,
+  SyncQuotaInstallResult,
+  SyncQuotaSetupInspection,
+  SyncQuotaUninstallResult,
+} from "./sync-quota-install.js"
+export {
+  QUOTA_FRESHNESS_MAX_AGE_MS,
+  checkQuotaFreshnessDoctor,
+  checkRizzstructionsDoctor,
+} from "./doctor-freshness.js"
+export {
   ADVISE_STRATEGY,
   HOURS_PER_DAY,
   HOURS_PER_FIVE_HOUR_WINDOW,

@@ -114,6 +114,14 @@ const VALUE_FLAGS: readonly string[] = [
   "--subscription",
   "--opencode-db",
   "--claude-dir",
+  "--provider",
+  "--interval",
+  "--env-file",
+  "--for",
+  "--until",
+  "--since",
+  "--limit",
+  "--pool",
 ]
 
 /**

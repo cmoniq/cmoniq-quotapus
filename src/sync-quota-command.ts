@@ -25,6 +25,14 @@ import type { QuotaSnapshotInput } from "./quota-store.js"
 import { requestQuotapusJson, resolveRemoteTarget } from "./remote-client.js"
 import { publishQuotaAdviceToRizzstructions } from "./rizzstructions-publish.js"
 
+import {
+  QUOTAPUS_SYNC_QUOTA_INSTALL_LEVEL,
+  QUOTAPUS_SYNC_QUOTA_UNINSTALL_LEVEL,
+  runSyncQuotaInstallCommand,
+  runSyncQuotaUninstallCommand,
+} from "./sync-quota-install-cli.js"
+import { detectQuotaCollectorBinaries } from "./sync-quota-schedule.js"
+
 /** Supported active CLI provider collectors for `quotapus sync-quota`. */
 export const CLI_QUOTA_PROVIDERS = ["google", "openai"] as const
 
@@ -39,7 +47,7 @@ export const QUOTAPUS_SYNC_QUOTA_LEVEL: LevelNode = {
   name: "sync-quota",
   summary: "collect local CLI or Claude statusLine quotas and push to quotapus",
   usage:
-    "[--provider <google|openai>...] [--from-claude-statusline] [--print-status] [--machine <id>] [--config <path>] [--dry-run] [--json]",
+    "[install|uninstall] [--provider <google|openai>...] [--from-claude-statusline] [--print-status] [--machine <id>] [--config <path>] [--dry-run] [--json]",
   flags: [
     "--provider",
     "--from-claude-statusline",
@@ -49,14 +57,21 @@ export const QUOTAPUS_SYNC_QUOTA_LEVEL: LevelNode = {
     "--dry-run",
     "--json",
   ],
-  children: [],
+  children: [QUOTAPUS_SYNC_QUOTA_INSTALL_LEVEL, QUOTAPUS_SYNC_QUOTA_UNINSTALL_LEVEL],
 }
 
-/** Run `quotapus sync-quota`. */
+/** Run `quotapus sync-quota` (or `sync-quota install|uninstall`). */
 export async function runSyncQuotaCommand(
+  subcommand: string | undefined,
   rest: readonly string[],
   explicitConfigPath?: string,
 ): Promise<number> {
+  if (subcommand === "install") {
+    return runSyncQuotaInstallCommand(rest, explicitConfigPath)
+  }
+  if (subcommand === "uninstall") {
+    return runSyncQuotaUninstallCommand(rest)
+  }
   const machineId = (flagValue(rest, "--machine") ?? hostname()).trim()
   if (!isValidMachineId(machineId)) {
     reportRefusal(
@@ -127,15 +142,31 @@ export async function runSyncQuotaCommand(
     return 1
   }
 
+  const explicitProviders = requestedProviders.length > 0
+  const detected = explicitProviders ? undefined : detectQuotaCollectorBinaries(process.env)
+
   const results: Array<{
     readonly provider: string
     readonly ok: boolean
+    readonly skipped?: boolean
     readonly recordedHistory?: boolean
     readonly snapshot?: QuotaSnapshotInput
     readonly reason?: string
   }> = []
 
   for (const provider of uniqueProviders) {
+    if (detected) {
+      const info = provider === "google" ? detected.google : detected.openai
+      if (!info.available) {
+        results.push({
+          provider,
+          ok: true,
+          skipped: true,
+          reason: `${info.bin} not installed on PATH`,
+        })
+        continue
+      }
+    }
     const collected =
       provider === "google"
         ? await collectAgyQuota({ sourceMachine: machineId })
@@ -161,7 +192,7 @@ export async function runSyncQuotaCommand(
     })
   }
 
-  if (!dryRun && target && target.ok && results.some((entry) => entry.ok)) {
+  if (!dryRun && target && target.ok) {
     await syncAdviceToLocalRizzstructions(target.baseUrl, target.apiToken, 3_000)
   }
 
@@ -171,6 +202,7 @@ export async function runSyncQuotaCommand(
   } else {
     const lines = results.map((entry) => {
       if (!entry.ok) return `${entry.provider}: failed — ${entry.reason}`
+      if (entry.skipped) return `${entry.provider}: skipped — ${entry.reason}`
       const windows = (entry.snapshot?.windows ?? [])
         .map((w) => `${w.model}:${w.window}=${Math.round(w.shareLeft * 100)}%`)
         .join(", ")

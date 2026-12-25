@@ -1,0 +1,127 @@
+/**
+ * Workstation quota freshness and local rizzstructions reachability checks for `quotapus doctor` (SRQ-QTP-026).
+ *
+ * Purely local and synchronous (no network round-trips): inspects persisted quota snapshots
+ * under `<stateDir>/quota-snapshots/`, installed collector CLIs / periodic schedule, and
+ * PID-verified `rizzstructions` loopback `service.json`.
+ */
+
+import { readCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
+import { readAllQuotaSnapshots } from "./quota-store.js"
+import { rizzstructionsServiceUrl } from "./rizzstructions-publish.js"
+import { inspectSyncQuotaSetup } from "./sync-quota-install.js"
+import type { DoctorCheck } from "./lifecycle-commands.js"
+
+/** Freshness threshold matching rizzstructions' `quota-advice` staleness guard (30 minutes). */
+export const QUOTA_FRESHNESS_MAX_AGE_MS = 30 * 60 * 1000
+
+function formatAgeMinutes(ageMs: number): string {
+  const mins = Math.max(0, Math.round(ageMs / 60_000))
+  if (mins < 60) return `${mins}m ago`
+  const hours = Math.floor(mins / 60)
+  const rem = mins % 60
+  return rem === 0 ? `${hours}h ago` : `${hours}h ${rem}m ago`
+}
+
+/** Check persisted multi-provider quota snapshot freshness and workstation sync wiring. */
+export function checkQuotaFreshnessDoctor(options: {
+  readonly stateDir: string
+  readonly env: NodeJS.ProcessEnv
+  readonly now?: Date
+  readonly platform?: NodeJS.Platform
+}): DoctorCheck {
+  const nowMs = (options.now ?? new Date()).getTime()
+  const snapshots = readAllQuotaSnapshots(options.stateDir)
+  const setup = inspectSyncQuotaSetup(options.env, options.platform)
+
+  const detectedClis: string[] = []
+  if (setup.collectors.google.available) detectedClis.push(setup.collectors.google.bin)
+  if (setup.collectors.openai.available) detectedClis.push(setup.collectors.openai.bin)
+  const cliSummary = detectedClis.length > 0 ? `CLIs: ${detectedClis.join(", ")}` : "no optional CLI collectors on PATH"
+  const scheduleSummary = setup.scheduleInstalled ? "periodic sync installed" : "no periodic sync timer"
+  const claudeSummary =
+    setup.claudeStatusLine === "quotapus"
+      ? "claude statusLine wired"
+      : setup.claudeStatusLine === "custom"
+        ? "custom claude statusLine"
+        : "claude statusLine not wired"
+
+  if (snapshots.length === 0) {
+    const needsSetup = detectedClis.length > 0 && !setup.scheduleInstalled
+    return {
+      name: "quota-freshness",
+      ok: true,
+      detail: `no reported provider snapshots in ${options.stateDir} yet (${cliSummary}; ${scheduleSummary}; ${claudeSummary})`,
+      ...(needsSetup ? { remediation: "quotapus sync-quota install --yes" } : {}),
+    }
+  }
+
+  const fresh: string[] = []
+  const stale: string[] = []
+  for (const snapshot of snapshots) {
+    const readMs = Date.parse(snapshot.readAt)
+    const ageMs = Number.isNaN(readMs) ? Number.POSITIVE_INFINITY : Math.max(0, nowMs - readMs)
+    const entry = `${snapshot.subscription} (${Number.isFinite(ageMs) ? formatAgeMinutes(ageMs) : "invalid readAt"})`
+    if (ageMs <= QUOTA_FRESHNESS_MAX_AGE_MS) {
+      fresh.push(entry)
+    } else {
+      stale.push(entry)
+    }
+  }
+
+  if (fresh.length === 0) {
+    return {
+      name: "quota-freshness",
+      ok: false,
+      detail: `all reported quota snapshots are stale (>30m): ${stale.join(", ")} (${scheduleSummary})`,
+      remediation: setup.scheduleInstalled
+        ? "quotapus sync-quota"
+        : "quotapus sync-quota && quotapus sync-quota install --yes",
+    }
+  }
+
+  const staleSuffix = stale.length > 0 ? `; stale: ${stale.join(", ")}` : ""
+  return {
+    name: "quota-freshness",
+    ok: true,
+    detail: `fresh snapshots: ${fresh.join(", ")}${staleSuffix} (${scheduleSummary}; ${claudeSummary})`,
+    ...(!setup.scheduleInstalled && detectedClis.length > 0
+      ? { remediation: "quotapus sync-quota install --yes" }
+      : {}),
+  }
+}
+
+/** Check whether the local rizzstructions service is reachable for in-chat quota-advice nudges. */
+export function checkRizzstructionsDoctor(options: {
+  readonly env: NodeJS.ProcessEnv
+  readonly registryPath: string
+}): DoctorCheck {
+  const url = rizzstructionsServiceUrl(options.env)
+  if (url) {
+    return {
+      name: "rizzstructions",
+      ok: true,
+      detail: `local rizzstructions service reachable at ${url} (in-chat quota-advice nudges active)`,
+    }
+  }
+
+  try {
+    const rizz = readCmoniqToolsRegistry(options.registryPath).tools.rizzstructions
+    if (rizz !== undefined && rizz.enabled !== false) {
+      return {
+        name: "rizzstructions",
+        ok: true,
+        detail: `rizzstructions is registered in ${options.registryPath} but not running (in-chat quota-advice nudges paused)`,
+        remediation: "rizzstructions doctor",
+      }
+    }
+  } catch {
+    // Registry readability is already reported by the primary registry check.
+  }
+
+  return {
+    name: "rizzstructions",
+    ok: true,
+    detail: "rizzstructions not installed (optional; install @cmoniq/cmoniq-rizzstructions for in-chat nudges)",
+  }
+}

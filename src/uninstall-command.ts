@@ -11,6 +11,7 @@ import { asOneLine } from "./cli-refusals.js"
 import { printResult, reportError, reportNote } from "./output.js"
 import { QUOTAPUS_TOOL, unregisterQuotapus } from "./registry.js"
 import { removeQuotapusSkills } from "./skills.js"
+import { uninstallSyncQuotaSchedule } from "./sync-quota-install.js"
 import {
   clearQuotapusInstallIdIfLastPurged,
   maybeDispatchQuotapusUninstallPulse,
@@ -33,6 +34,8 @@ export interface UninstallResult {
   readonly registryPath: string
   readonly registryRemoved: boolean
   readonly skillsRemoved: readonly string[]
+  readonly scheduleRemoved: readonly string[]
+  readonly claudeStatusLineRemoved: boolean
   readonly kept: readonly string[]
   readonly purged: readonly string[]
 }
@@ -46,6 +49,7 @@ export function runUninstall(options: UninstallOptions): UninstallResult {
   const env = options.env ?? process.env
   const registryPath = cmoniqToolsPath(env)
   const skillsRemoved = removeQuotapusSkills({ env }).removed
+  const syncCleanup = uninstallSyncQuotaSchedule({ includeClaudeStatusLine: true, env })
   const registryRemoved = unregisterQuotapus(env)
   const kept: string[] = []
   const purged: string[] = []
@@ -62,13 +66,29 @@ export function runUninstall(options: UninstallOptions): UninstallResult {
     clearQuotapusInstallIdIfLastPurged(env)
   }
 
-  return { ok: true, tool: QUOTAPUS_TOOL, registryPath, registryRemoved, skillsRemoved, kept, purged }
+  return {
+    ok: true,
+    tool: QUOTAPUS_TOOL,
+    registryPath,
+    registryRemoved,
+    skillsRemoved,
+    scheduleRemoved: syncCleanup.filesRemoved,
+    claudeStatusLineRemoved: syncCleanup.claudeStatusLineRemoved,
+    kept,
+    purged,
+  }
 }
 
 /** Render a human-readable summary of `quotapus uninstall`. */
 export function renderUninstall(result: UninstallResult): string {
+  const removedAny =
+    result.registryRemoved ||
+    result.skillsRemoved.length > 0 ||
+    result.scheduleRemoved.length > 0 ||
+    result.claudeStatusLineRemoved ||
+    result.purged.length > 0
   const lines: string[] = [
-    result.registryRemoved || result.skillsRemoved.length > 0 || result.purged.length > 0
+    removedAny
       ? "quotapus was uninstalled from the machine."
       : "quotapus had nothing registered on the machine.",
     result.registryRemoved
@@ -76,6 +96,12 @@ export function renderUninstall(result: UninstallResult): string {
       : `  registry: quotapus was not registered in ${result.registryPath}`,
     `  skills: ${result.skillsRemoved.length} removed`,
   ]
+  for (const file of result.scheduleRemoved) {
+    lines.push(`  schedule removed: ${file}`)
+  }
+  if (result.claudeStatusLineRemoved) {
+    lines.push("  claude statusLine: removed quotapus command")
+  }
   for (const file of result.purged) {
     lines.push(`  purged: ${file}`)
   }

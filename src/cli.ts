@@ -76,8 +76,8 @@ const USAGE = [
   "                                     manage one-off unreserved calendar windows",
   "  quotapus sync-activity [--machine <id>] [--subscription <id>] [--dry-run] [--json]",
   "                                     push hour-truncated local activity timestamps",
-  "  quotapus sync-quota [--provider <google|openai>...] [--from-claude-statusline] [--print-status] [--dry-run] [--json]",
-  "                                     collect local CLI or Claude statusLine quotas and push to quotapus",
+  "  quotapus sync-quota [install|uninstall] [--provider <google|openai>...] [--from-claude-statusline] [--print-status] [--dry-run] [--json]",
+  "                                     collect local CLI/Claude quotas or install periodic workstation sync",
   "  quotapus init [--config <path>] [--yes] [--force] [--json]",
   "                                     write starter config, register quotapus, and install bundled skills",
   "  quotapus update [--config <path>] [--json]",
@@ -234,7 +234,7 @@ async function run(argv: string[]): Promise<number> {
     return await runSyncActivityCommand(rest, explicitConfigPathOf(argv))
   }
   if (command === "sync-quota") {
-    return await runSyncQuotaCommand(rest, explicitConfigPathOf(argv))
+    return await runSyncQuotaCommand(resolved.path[1], rest, explicitConfigPathOf(argv))
   }
   if (command === "advise") {
     return await runAdviseCommand(resolved.path[1], rest, explicitConfigPathOf(argv))

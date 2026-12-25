@@ -27,6 +27,8 @@ const LEVELS: readonly (readonly string[])[] = [
   ["unreserved"],
   ["sync-activity"],
   ["sync-quota"],
+  ["sync-quota", "install"],
+  ["sync-quota", "uninstall"],
   ["init"],
   ["update"],
   ["doctor"],
@@ -157,9 +159,15 @@ test("quotapus uninstall removes only the quotapus registry entry and keeps conf
   )
   writeFileSync(configPath, "{}")
 
-  const keepRun = await runCli(["uninstall", "--config", configPath, "--json"], {
+  const uninstallHome = join(scratch, "uninstall-home")
+  const uninstallEnv = {
     CMONIQ_TOOLS_FILE: registryPath,
-  })
+    HOME: uninstallHome,
+    XDG_CONFIG_HOME: join(uninstallHome, ".config"),
+    XDG_STATE_HOME: join(uninstallHome, ".local", "state"),
+    CLAUDE_CONFIG_DIR: join(uninstallHome, ".claude"),
+  }
+  const keepRun = await runCli(["uninstall", "--config", configPath, "--json"], uninstallEnv)
   assert.equal(keepRun.code, 0, keepRun.stderr)
   const keepReport = JSON.parse(keepRun.stdout) as {
     ok: boolean
@@ -176,9 +184,7 @@ test("quotapus uninstall removes only the quotapus registry entry and keeps conf
   assert.equal(afterKeep.tools["quotapus"], undefined)
   assert.deepEqual(afterKeep.tools["other-tool"], { package: "@cmoniq/cmoniq-other", enabled: true })
 
-  const purgeRun = await runCli(["uninstall", "--config", configPath, "--purge", "--json"], {
-    CMONIQ_TOOLS_FILE: registryPath,
-  })
+  const purgeRun = await runCli(["uninstall", "--config", configPath, "--purge", "--json"], uninstallEnv)
   assert.equal(purgeRun.code, 0, purgeRun.stderr)
   const purgeReport = JSON.parse(purgeRun.stdout) as {
     ok: boolean

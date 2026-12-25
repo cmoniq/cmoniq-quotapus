@@ -77,7 +77,10 @@ test("quotapus init, doctor --json, update, and uninstall --purge obey the 4-com
     }
     assert.equal(doctorPayload.command, "doctor")
     assert.equal(doctorPayload.ok, true)
-    assert.deepEqual(doctorPayload.checks.map((c) => c.name), ["config", "secret", "registry", "skills"])
+    assert.deepEqual(
+      doctorPayload.checks.map((c) => c.name),
+      ["config", "secret", "registry", "skills", "quota-freshness", "rizzstructions"],
+    )
 
     const parsed = JSON.parse(readFileSync(machine.configPath, "utf8")) as { allowedModels: string[] }
     parsed.allowedModels = ["minimax-m3.1-flash", "minimax-m3.1-pro"]
