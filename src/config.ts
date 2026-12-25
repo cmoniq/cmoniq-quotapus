@@ -298,8 +298,19 @@ export class ConfigHolder {
     return this.current
   }
 
-  /** Watch the file of the configuration and report every change. */
-  start(onReload: (result: ConfigResult) => void): void {
+  /**
+   * Watch the file of the configuration and report every change.
+   *
+   * When `validate` is provided (for example resolving the upstream subscription key), it runs
+   * BEFORE replacing the active configuration so a failed key lookup leaves the previous valid
+   * configuration and advertised models intact (SRQ-QTP-010, SRQ-QTP-013, UC-QTP-002).
+   */
+  start(
+    onReload: (result: ConfigResult & { readonly event?: string }) => void,
+    validate?: (
+      config: QuotapusConfig,
+    ) => { readonly ok: true } | { readonly ok: false; readonly reason: string; readonly event?: string },
+  ): void {
     recordServedModels(this.current.allowedModels)
     const directory = dirname(this.path)
     const fileName = basename(this.path)
@@ -310,10 +321,23 @@ export class ConfigHolder {
       this.timer = setTimeout(() => {
         this.timer = undefined
         const result = loadConfig(this.path)
-        if (result.ok) {
-          this.current = result.config
-          recordServedModels(result.config.allowedModels)
+        if (!result.ok) {
+          onReload(result)
+          return
         }
+        if (validate) {
+          const checked = validate(result.config)
+          if (!checked.ok) {
+            onReload({
+              ok: false,
+              reason: checked.reason,
+              ...(checked.event ? { event: checked.event } : {}),
+            })
+            return
+          }
+        }
+        this.current = result.config
+        recordServedModels(result.config.allowedModels)
         onReload(result)
       }, RELOAD_DEBOUNCE_MS)
     })

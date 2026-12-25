@@ -7,8 +7,10 @@
  */
 
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import { join } from "node:path"
 import { describe, it } from "node:test"
 import { ConfigHolder, parseConfig } from "../src/config.js"
@@ -155,6 +157,124 @@ describe("the service", () => {
     holder.stop()
     await server.close()
     await standIn.stop()
+  })
+
+  it("keeps previous models when reload key fails and applies a rotated key when valid (SRQ-QTP-010, SRQ-QTP-013)", async () => {
+    const standIn = new StandInProvider()
+    const address = await standIn.start()
+    const probe = createServer()
+    await new Promise<void>((resolvePromise) => probe.listen(0, "127.0.0.1", () => resolvePromise()))
+    const port = (probe.address() as AddressInfo).port
+    await new Promise<void>((resolvePromise) => probe.close(() => resolvePromise()))
+
+    const key1Value = ["invented", "reload", "key", "one"].join("-")
+    const key2Value = ["invented", "reload", "key", "two"].join("-")
+    const key1File = join(scratch, "reload-key-1.key")
+    const key2File = join(scratch, "reload-key-2.key")
+    const missingKeyFile = join(scratch, "reload-key-missing.key")
+    writeFileSync(key1File, `${key1Value}\n`, { mode: 0o600 })
+    writeFileSync(key2File, `${key2Value}\n`, { mode: 0o600 })
+
+    const configPath = join(scratch, "serve-reload-key.json")
+    const toolsFile = join(scratch, "serve-reload-tools.json")
+    const writeCfg = (allowedModels: string[], keyRef: string): void => {
+      writeFileSync(
+        configPath,
+        JSON.stringify({
+          port,
+          upstream: { baseUrl: address, provider: "minimax", timeoutSeconds: 5 },
+          allowedModels,
+          subscriptionKeys: { minimax: keyRef },
+        }),
+      )
+    }
+    writeCfg(["minimax-m3.1-flash"], `file://${key1File}`)
+
+    const child = spawn(process.execPath, [CLI, "serve", "--config", configPath], {
+      env: {
+        ...process.env,
+        QUOTAPUS_EXTENSION: "",
+        CMONIQ_TOOLS_FILE: toolsFile,
+      },
+    })
+    let stderr = ""
+    child.stderr.setEncoding("utf8")
+    child.stderr.on("data", (chunk: string) => {
+      stderr += chunk
+    })
+    const closed = new Promise<void>((resolvePromise) => {
+      child.once("close", () => resolvePromise())
+    })
+    const waitUntil = async (fn: () => Promise<boolean>, timeoutMs: number): Promise<boolean> => {
+      const deadline = Date.now() + timeoutMs
+      while (Date.now() < deadline) {
+        if (await fn()) return true
+        await new Promise((r) => setTimeout(r, 50))
+      }
+      return false
+    }
+    try {
+      const healthy = await waitUntil(async () => {
+        try {
+          const res = await fetch(`http://127.0.0.1:${port}/health`)
+          return res.ok
+        } catch {
+          return false
+        }
+      }, 10_000)
+      assert.equal(healthy, true, `serve did not become healthy: ${stderr}`)
+
+      const completionRequests = () =>
+        standIn.requests.filter((entry) => entry.path.endsWith("/chat/completions"))
+
+      // 1. Initial call uses key1 and serves minimax-m3.1-flash
+      const firstCall = await call(port, {
+        caller: "reqoncile",
+        model: "minimax-m3.1-flash",
+        messages: [{ role: "user", content: "hi" }],
+      })
+      assert.equal(firstCall.status, 200)
+      assert.equal(completionRequests().at(-1)?.authorization, `Bearer ${key1Value}`)
+
+      // 2. Reload with changed models AND unreadable key must keep previous models AND key1
+      writeCfg(["MiniMax-M4"], `file://${missingKeyFile}`)
+      const refusedLogged = await waitFor(() => stderr.includes("cannot be read"), 5_000)
+      assert.equal(refusedLogged, true, `expected key refusal warning in stderr, got: ${stderr}`)
+
+      const modelsAfterBadReload = await call(port, undefined, "/v1/models")
+      assert.deepEqual(
+        modelsAfterBadReload.body.data.map((entry: { id: string }) => entry.id),
+        ["minimax-m3.1-flash"],
+        "rejected key reload must not expose changed models",
+      )
+      const secondCall = await call(port, {
+        caller: "reqoncile",
+        model: "minimax-m3.1-flash",
+        messages: [{ role: "user", content: "still works" }],
+      })
+      assert.equal(secondCall.status, 200)
+      assert.equal(completionRequests().at(-1)?.authorization, `Bearer ${key1Value}`)
+
+      // 3. Reload with valid new model AND rotated key2 applies both
+      writeCfg(["minimax-m3.1-flash", "MiniMax-M4"], `file://${key2File}`)
+      const reloadedModels = await waitUntil(async () => {
+        const res = await call(port, undefined, "/v1/models")
+        return (res.body.data as { id: string }[]).some((entry) => entry.id === "MiniMax-M4")
+      }, 5_000)
+      assert.equal(reloadedModels, true, `expected MiniMax-M4 after valid reload: ${stderr}`)
+
+      const thirdCall = await call(port, {
+        caller: "reqoncile",
+        model: "MiniMax-M4",
+        messages: [{ role: "user", content: "rotated" }],
+      })
+      assert.equal(thirdCall.status, 200)
+      assert.equal(completionRequests().at(-1)?.authorization, `Bearer ${key2Value}`)
+    } finally {
+      child.kill("SIGTERM")
+      await closed
+      await standIn.stop()
+    }
   })
 
   it("refuses a configuration that is not valid (SRQ-QTP-007)", () => {

@@ -38,12 +38,14 @@ A machine is set up, or quotapus has stopped.
 - **2a. quotapus ends unexpectedly:** the user session starts it again.
 - **2b. The developer is not logged in, and lingering is off:** quotapus does not run, and the tools handle it gracefully (`Linger=no` on the workstation on 2026-12-05).
 - **2c. The configuration or a subscription key cannot be loaded:** quotapus does not start, and its message names why.
+- **2d. Shared network service (`bindHost` / `QUOTAPUS_HOST`):** when explicitly configured to listen on a non-loopback interface, quotapus refuses to start unless `QUOTAPUS_API_TOKEN` (at least 16 characters) is set, and rejects every request except `GET /health` without a matching `Authorization: Bearer` header (`SRQ-QTP-018`).
 
 ## Postcondition
 
-While the user session runs, quotapus runs and accepts requests only from its own machine (loopback).
+While the user session runs, quotapus runs and accepts requests only from loopback (`127.0.0.1`) by default, allowing non-loopback connections only when explicitly configured with fail-closed bearer token authentication (`SRQ-QTP-018`).
 
 ## Acceptance criteria (planned)
 
 After the installation, `systemctl --user status` shows quotapus active; after quotapus is killed, it runs
-again; it listens on the loopback interface only; nothing of it needs the startup script.
+again; by default it listens on the loopback interface only (and refuses non-loopback startup without a
+`>= 16`-character `QUOTAPUS_API_TOKEN`); nothing of it needs the startup script.

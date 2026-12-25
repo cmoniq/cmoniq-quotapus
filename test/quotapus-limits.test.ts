@@ -261,6 +261,50 @@ describe("the room left in the subscriptions", () => {
     await standIn.stop()
   })
 
+  it("marks subscription unknown when MiniMax code 2056 omits windows and preserves windows when present (SRQ-QTP-008)", async () => {
+    const standIn = new StandInProvider()
+    const address = await standIn.start()
+    const { server, port } = await startServer(buildConfigFor(address), {
+      subscriptionKey: () => KEY,
+    })
+
+    standIn.tokenPlan = {
+      base_resp: { status_code: 2056, status_msg: "insufficient resources" },
+    }
+    const noWindows = await call(port, undefined, "/limits")
+    const minimaxNoWindows = noWindows.body.subscriptions.find((entry: any) => entry.id === "minimax")
+    assert.equal(minimaxNoWindows.state, "unknown")
+    assert.equal(minimaxNoWindows.windows.length, 0)
+    assert.match(minimaxNoWindows.reason, /2056/)
+
+    const reset5h = Date.now() + 2 * 60 * 60 * 1000
+    const resetWeek = Date.now() + 3 * 24 * 60 * 60 * 1000
+    standIn.tokenPlan = {
+      base_resp: { status_code: 2056, status_msg: "insufficient resources" },
+      model_remains: [
+        {
+          model_name: "general",
+          current_interval_remaining_percent: 0,
+          current_weekly_remaining_percent: 12,
+          end_time: reset5h,
+          weekly_end_time: resetWeek,
+          current_interval_status: 2,
+          current_weekly_status: 1,
+        },
+      ],
+    }
+    const withWindows = await call(port, undefined, "/limits")
+    const minimaxWithWindows = withWindows.body.subscriptions.find((entry: any) => entry.id === "minimax")
+    assert.equal(minimaxWithWindows.state, "known")
+    assert.equal(minimaxWithWindows.windows.length, 2)
+    assert.match(minimaxWithWindows.note, /2056/)
+    const w5h = minimaxWithWindows.windows.find((w: any) => w.window === "5h")
+    assert.equal(w5h.shareLeft, 0)
+
+    await server.close()
+    await standIn.stop()
+  })
+
   it("shows the room left on the command line without reading a key", async () => {
     const standIn = new StandInProvider()
     const address = await standIn.start()

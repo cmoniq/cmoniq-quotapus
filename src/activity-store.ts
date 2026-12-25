@@ -19,9 +19,6 @@ export const ACTIVITY_SUBDIR = "activity"
 /** Trailing lookback window for activity timestamps (4 weeks in milliseconds). */
 export const ACTIVITY_LOOKBACK_MS = 28 * 24 * 60 * 60 * 1000
 
-/** Clock skew tolerance allowing current-hour timestamps up to 1 hour ahead. */
-const FUTURE_TOLERANCE_MS = 60 * 60 * 1000
-
 /** Allowed machine identifier format (safe filename segment, no path separators). */
 const MACHINE_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/
 
@@ -107,7 +104,6 @@ export function parseMachineActivitySnapshot(
 
   const nowMs = now.getTime()
   const earliestMs = nowMs - ACTIVITY_LOOKBACK_MS
-  const latestMs = nowMs + FUTURE_TOLERANCE_MS
   const uniqueHours = new Set<string>()
   for (let index = 0; index < obj.activeHours.length; index += 1) {
     const value = obj.activeHours[index]
@@ -123,7 +119,7 @@ export function parseMachineActivitySnapshot(
     if (Number.isNaN(ms)) {
       return { ok: false, reason: `activeHours[${index}] is not a valid date: ${JSON.stringify(value)}` }
     }
-    if (ms > latestMs) {
+    if (ms > nowMs) {
       return { ok: false, reason: `activeHours[${index}] is in the future: ${JSON.stringify(value)}` }
     }
     if (ms < earliestMs) continue

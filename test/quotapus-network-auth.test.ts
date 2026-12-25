@@ -14,6 +14,7 @@ import {
   QuotapusServer,
   createScheduleRouteHandler,
   parseConfig,
+  parseMachineActivitySnapshot,
   readGlobalSubscriptionActivity,
   resolveServerBind,
 } from "../src/index.js"
@@ -265,6 +266,65 @@ describe("SRQ-QTP-018: network binding, fail-closed bearer auth, and enriched /l
         const globalUnion = readGlobalSubscriptionActivity(stateDir, "minimax")
         assert.deepEqual(globalUnion.machineIds, ["desktop", "laptop"])
         assert.equal(globalUnion.times.length, 2, "set union deduplicates shared active hours across machines")
+
+        // Verify GET /v1/activity list schema and GET /v1/activity/:machineId snapshot schema (SRQ-QTP-020)
+        const getListRes = await fetch(`${baseUrl}/v1/activity`, {
+          headers: { authorization: `Bearer ${TEST_TOKEN}` },
+        })
+        assert.equal(getListRes.status, 200)
+        const getListBody = (await getListRes.json()) as {
+          machines: Array<{
+            machineId: string
+            subscriptions: string[]
+            activeHourCount: number
+            updatedAt: string
+          }>
+        }
+        assert.deepEqual(
+          getListBody.machines.map((m) => ({
+            machineId: m.machineId,
+            subscriptions: m.subscriptions,
+            activeHourCount: m.activeHourCount,
+          })),
+          [
+            { machineId: "desktop", subscriptions: ["minimax"], activeHourCount: 2 },
+            { machineId: "laptop", subscriptions: ["minimax"], activeHourCount: 1 },
+          ],
+        )
+        assert.ok(getListBody.machines.every((m) => !Number.isNaN(Date.parse(m.updatedAt))))
+
+        const getOneRes = await fetch(`${baseUrl}/v1/activity/desktop`, {
+          headers: { authorization: `Bearer ${TEST_TOKEN}` },
+        })
+        assert.equal(getOneRes.status, 200)
+        const getOneBody = (await getOneRes.json()) as {
+          snapshot: { machineId: string; subscriptions: string[]; activeHours: string[]; updatedAt: string }
+        }
+        assert.equal(getOneBody.snapshot.machineId, "desktop")
+        assert.deepEqual(getOneBody.snapshot.subscriptions, ["minimax"])
+        assert.deepEqual(getOneBody.snapshot.activeHours, [hourB, hourA])
+
+        const getMissingRes = await fetch(`${baseUrl}/v1/activity/no-such-host`, {
+          headers: { authorization: `Bearer ${TEST_TOKEN}` },
+        })
+        assert.equal(getMissingRes.status, 404)
+
+        // Future hour timestamps must be rejected strictly (even <1h ahead of now)
+        const fixedNow = new Date("2026-12-25T14:30:00.000Z")
+        const nextHour = parseMachineActivitySnapshot(
+          "laptop",
+          { subscriptions: ["minimax"], activeHours: ["2026-12-25T15:00:00.000Z"] },
+          fixedNow,
+        )
+        assert.equal(nextHour.ok, false, "future hour 30m ahead must be refused")
+        assert.match(nextHour.ok ? "" : nextHour.reason, /future/)
+
+        const currentHour = parseMachineActivitySnapshot(
+          "laptop",
+          { subscriptions: ["minimax"], activeHours: ["2026-12-25T14:00:00.000Z"] },
+          fixedNow,
+        )
+        assert.equal(currentHour.ok, true, "current truncated hour (<= now) remains accepted")
 
         const cliRemove = await runCliWithEnv(["unreserved", "remove", "xmas-test", "--json"], {
           QUOTAPUS_REMOTE_URL: baseUrl,

@@ -99,16 +99,19 @@ export type PlanResult =
  */
 export function readTokenPlan(body: unknown, readAt: string): PlanResult {
   const code = statusCodeOf(body)
-  if (code === 2056) {
-    return {
-      ok: true,
-      windows: [],
-      note: "the provider reports that the limit of the subscription is reached (code 2056)",
-    }
-  }
+  const limitReachedNote =
+    code === 2056
+      ? "the provider reports that the limit of the subscription is reached (code 2056)"
+      : undefined
 
   const records = modelListOf(body)
   if (!records) {
+    if (limitReachedNote) {
+      return {
+        ok: false,
+        reason: `${limitReachedNote}; the answer names no window reset times`,
+      }
+    }
     return { ok: false, reason: unknownReason(body, `the answer names no list of the models (${LIST_FIELD})`) }
   }
 
@@ -120,15 +123,27 @@ export function readTokenPlan(body: unknown, readAt: string): PlanResult {
     }
   }
   if (windows.length === 0) {
+    if (limitReachedNote) {
+      return {
+        ok: false,
+        reason: `${limitReachedNote}; the answer names no model of the subscription`,
+      }
+    }
     return { ok: false, reason: unknownReason(body, "the answer names no model of the subscription") }
   }
   if (windows.every((window) => window.reason !== undefined)) {
+    if (limitReachedNote) {
+      return {
+        ok: false,
+        reason: `${limitReachedNote}; ${windows[0]?.reason ?? "the answer names no window"}`,
+      }
+    }
     return {
       ok: false,
       reason: unknownReason(body, windows[0]?.reason ?? "the answer names no window"),
     }
   }
-  return { ok: true, windows }
+  return { ok: true, windows, ...(limitReachedNote ? { note: limitReachedNote } : {}) }
 }
 
 /**

@@ -97,23 +97,37 @@ export async function serve(options: ServeOptions): Promise<void> {
     models: config.allowedModels,
   })
 
-  holder.start((result) => {
-    if (!result.ok) {
-      reportWarning(configIgnoredWarning(configPath, result.reason), "quotapus.config.refused")
-      return
-    }
-    try {
-      providerKey = readKey(reader, result.config)
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err)
-      reportWarning(configIgnoredWarning(configPath, reason), "quotapus.key.refused")
-      return
-    }
-    reportNote("quotapus serves with the configuration of the file", "quotapus.config.reloaded", {
-      config: configPath,
-      models: result.config.allowedModels,
-    })
-  })
+  let pendingProviderKey: string | undefined
+  holder.start(
+    (result) => {
+      if (!result.ok) {
+        pendingProviderKey = undefined
+        reportWarning(
+          configIgnoredWarning(configPath, result.reason),
+          result.event ?? "quotapus.config.refused",
+        )
+        return
+      }
+      if (pendingProviderKey !== undefined) {
+        providerKey = pendingProviderKey
+        pendingProviderKey = undefined
+      }
+      reportNote("quotapus serves with the configuration of the file", "quotapus.config.reloaded", {
+        config: configPath,
+        models: result.config.allowedModels,
+      })
+    },
+    (candidate) => {
+      try {
+        pendingProviderKey = readKey(reader, candidate)
+        return { ok: true }
+      } catch (err) {
+        pendingProviderKey = undefined
+        const reason = err instanceof Error ? err.message : String(err)
+        return { ok: false, reason, event: "quotapus.key.refused" }
+      }
+    },
+  )
 
   const extension =
     options.extension === null

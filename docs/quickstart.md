@@ -16,7 +16,8 @@ Check how much room is left across your AI subscription windows and funnel every
 
 When helper scripts and engineering tools hold their own provider keys and call models directly, you lose visibility into weekly subscription limits and risk wasting paid room before reset — or hitting rate limits mid-work. **quotapus** puts one local loopback process in front of those calls:
 
-- **Know your room before you spend it** — `quotapus limits` reports each window's remaining share and exact reset time without the CLI ever touching a secret.
+- **Know your room before you spend it** — `quotapus limits` and `quotapus sync-quota` track every provider's remaining share, reset times, and chronological history (`--history`) without the CLI ever touching a secret.
+- **Burn expiring room first** — `quotapus advise` ranks eligible subscription pools by weekly expiration pressure and, when paired with `rizzstructions`, delivers low-noise dismissible switch nudges right in chat.
 - **Govern allowed models in one JSON file** — update `allowedModels` once and every tool sees the change on the next call, with zero restarts.
 - **Isolate subscription keys** — only `quotapus serve` resolves your `sops://`, `env://`, or `file://` reference via `@cmoniq/cmoniq-lockodile`.
 
@@ -41,10 +42,12 @@ quotapus check --config ~/.config/quotapus/config.json
 quotapus serve --config ~/.config/quotapus/config.json
 ```
 
-In a second terminal, query live subscription room and served models:
+In a second terminal, sync workstation provider quotas, query live subscription room, and get manual-task advice:
 
 ```bash
-quotapus limits --json
+quotapus sync-quota
+quotapus limits
+quotapus advise
 curl -s http://127.0.0.1:8791/v1/models
 curl -s http://127.0.0.1:8791/health
 ```
@@ -65,6 +68,41 @@ Once `quotapus serve` is running on 127.0.0.1, run `quotapus limits --json` and 
 ---
 
 ## Core Recipes
+
+### Record quotas across all providers and view history
+
+`quotapus sync-quota` collects normalized quota windows from local workstation CLIs (Google Antigravity and OpenAI Codex) and pushes them to `PUT /v1/limits/:subscription`, while MiniMax polls live via its token-plan API:
+
+```bash
+# Sync all detected local CLI providers
+quotapus sync-quota
+
+# Pipe Claude Code statusLine JSON into quotapus (strips local paths and fails open)
+quotapus sync-quota --from-claude-statusline --print-status
+
+# Inspect recorded quota history across providers
+quotapus limits --history --limit 20
+```
+
+### Get manual-task advice and dismissible in-chat nudges
+
+Run `quotapus advise` (or read the `Recommended now:` footer of `quotapus limits`) to see which subscription pool will lose weekly room fastest so you avoid burning a freshly reset subscription first:
+
+```bash
+quotapus advise
+quotapus advise --all-pools --json
+```
+
+When `rizzstructions` is running locally, `quotapus` automatically publishes advice as machine-wide state (`POST /state`, `scope: "machine"`, `namespace: "quota-advice"`). `rizzstructions` then emits a low-noise 1-line switch nudge in OpenCode, Claude Code, Codex, or Antigravity only when `#1` is another subscription with significantly higher urgency (or the active subscription is exhausted). Snooze or resume nudges any time:
+
+```bash
+# Snooze all switch nudges for 4 hours (default) or target one subscription
+quotapus advise dismiss --for 4h
+quotapus advise dismiss --subscription claude --for 2h
+
+# Resume nudges immediately
+quotapus advise dismiss --clear
+```
 
 ### Route a tool's model call through quotapus
 
