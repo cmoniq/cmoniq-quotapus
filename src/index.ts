@@ -110,6 +110,7 @@ export {
   quotaSnapshotsDir,
   readAllQuotaSnapshots,
   readQuotaHistory,
+  readQuotaHistoryForAnalytics,
   readQuotaSnapshot,
   recordQuotaSnapshot,
 } from "./quota-store.js"
@@ -186,14 +187,36 @@ export {
   adviseSubscriptions,
   periodHoursOfWindow,
 } from "./advise.js"
+export {
+  BURN_CONFIDENCE_HIGH_HOURS,
+  BURN_CONFIDENCE_MEDIUM_HOURS,
+  MAX_MIN_BURN_OBSERVED_HOURS,
+  MIN_BURN_SAMPLES,
+  OVERBURN_PACE_THRESHOLD,
+  PACE_ADJUSTMENT_MAX_WEIGHT,
+  QUOTA_ANALYTICS_LOOKBACK_DAYS,
+  QUOTA_ANALYTICS_MAX_ENTRIES,
+  REFILL_BOUNDARY_JUMP,
+  RESET_BOUNDARY_JITTER_MS,
+  UNDERBURN_PACE_THRESHOLD,
+  analyzeQuotaHistory,
+  computePaceAdjustedPressure,
+  indexWeeklyBurnAnalytics,
+  minBurnObservedHoursForWindow,
+  toAdviceBurnSummary,
+} from "./quota-analytics.js"
+export type { QuotaHistorySummary, QuotaPoolAnalytics } from "./quota-analytics.js"
+export { formatBurnAdviceClause, renderLimitsHistorySummary } from "./quota-analytics-report.js"
 export type {
   AdviceAnswer,
+  AdviceBurnSummary,
   AdviceCandidate,
   AdviceExclusion,
   AdviceExclusionKind,
   AdviceWindowSummary,
   AdviseOptions,
 } from "./advise.js"
+export type { QuotaBurnConfidence, QuotaPaceStatus } from "./advise-types.js"
 export {
   DEFAULT_COMPACT_ADVICE_LIMIT,
   formatDurationUntil,

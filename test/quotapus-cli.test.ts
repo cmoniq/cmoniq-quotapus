@@ -104,7 +104,7 @@ test("TST-HRN-094: an unknown flag is refused, named, and answered with the flag
   }
   if (
     !atLimits.stderr.includes(
-      "flags of this level: --config, --history, --subscription, --since, --until, --limit, --json",
+      "flags of this level: --config, --history, --summary, --subscription, --since, --until, --limit, --json",
     )
   ) {
     throw new Error(`the refusal did not list the flags of the level: ${atLimits.stderr}`)

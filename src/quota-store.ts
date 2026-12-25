@@ -232,6 +232,28 @@ export function readQuotaHistory(
   stateDir: string,
   query: QuotaHistoryQuery = {},
 ): readonly QuotaHistoryEntry[] {
+  const limit = Math.max(
+    1,
+    Math.min(MAX_QUOTA_HISTORY_LIMIT, query.limit ?? DEFAULT_QUOTA_HISTORY_LIMIT),
+  )
+  return scanQuotaHistory(stateDir, query, limit)
+}
+
+/** Read broader quota history entries for burn-rate and projected-waste analytics (up to 10,000 rows). */
+export function readQuotaHistoryForAnalytics(
+  stateDir: string,
+  query: QuotaHistoryQuery & { readonly maxLimit?: number } = {},
+): readonly QuotaHistoryEntry[] {
+  const cap = Math.max(1, Math.min(10_000, query.maxLimit ?? 10_000))
+  const limit = Math.max(1, Math.min(cap, query.limit ?? cap))
+  return scanQuotaHistory(stateDir, query, limit)
+}
+
+function scanQuotaHistory(
+  stateDir: string,
+  query: QuotaHistoryQuery,
+  limit: number,
+): readonly QuotaHistoryEntry[] {
   const dir = quotaHistoryDir(stateDir)
   if (!existsSync(dir)) return []
   const files = readdirSync(dir, { withFileTypes: true })
@@ -239,10 +261,6 @@ export function readQuotaHistory(
     .map((entry) => entry.name)
     .sort()
 
-  const limit = Math.max(
-    1,
-    Math.min(MAX_QUOTA_HISTORY_LIMIT, query.limit ?? DEFAULT_QUOTA_HISTORY_LIMIT),
-  )
   const matched: QuotaHistoryEntry[] = []
   for (const file of files) {
     const lines = readFileSync(join(dir, file), "utf8").split("\n")

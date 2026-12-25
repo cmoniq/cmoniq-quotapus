@@ -13,7 +13,8 @@ import {
 import { answerJson } from "./http-answer.js"
 import { readLimits, type LimitsDependencies } from "./limits.js"
 import { reportNote } from "./output.js"
-import { isValidSubscriptionId } from "./quota-store.js"
+import { QUOTA_ANALYTICS_LOOKBACK_DAYS } from "./quota-analytics.js"
+import { isValidSubscriptionId, readQuotaHistoryForAnalytics } from "./quota-store.js"
 import { publishQuotaAdviceToRizzstructions } from "./rizzstructions-publish.js"
 
 /** Allowed query parameter keys on `GET /v1/advise`. */
@@ -34,10 +35,18 @@ export async function computeCurrentAdvice(
   const limits = await readLimits(dependencies)
   const stateDir = dependencies.stateDir?.()
   const dismissals = stateDir ? readActiveDismissals(stateDir, now) : undefined
+  const history = stateDir
+    ? readQuotaHistoryForAnalytics(stateDir, {
+        ...(options.subscription !== undefined ? { subscription: options.subscription } : {}),
+        sinceMs: now.getTime() - QUOTA_ANALYTICS_LOOKBACK_DAYS * 86_400_000,
+        untilMs: now.getTime(),
+      })
+    : undefined
   return adviseSubscriptions(limits, {
     includeAllPools: options.includeAllPools === true,
     ...(options.subscription !== undefined ? { subscription: options.subscription } : {}),
     ...(dismissals !== undefined ? { dismissals } : {}),
+    ...(history !== undefined && history.length > 0 ? { history } : {}),
     now,
   })
 }

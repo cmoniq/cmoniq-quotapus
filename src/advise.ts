@@ -6,105 +6,63 @@
  * Pure, deterministic, and transitive: takes a `LimitsAnswer` and never performs I/O.
  */
 
-import type { AdviceDismissal } from "./advise-dismiss-store.js"
 import {
   buildCandidateReason,
   describeExhaustedWindow,
   formatResetSuffix,
 } from "./advise-report.js"
+import {
+  ADVISE_STRATEGY,
+  HOURS_PER_DAY,
+  HOURS_PER_FIVE_HOUR_WINDOW,
+  HOURS_PER_WEEK,
+  MIN_PRESSURE_HOURS,
+  NON_CODING_POOLS,
+  periodHoursOfWindow,
+  type AdviceAnswer,
+  type AdviceBurnSummary,
+  type AdviceCandidate,
+  type AdviceExclusion,
+  type AdviceExclusionKind,
+  type AdviceWindowSummary,
+  type AdviseOptions,
+} from "./advise-types.js"
 import type { LimitsAnswer, LimitsSubscription, LimitsWindow } from "./limits.js"
+import {
+  analyzeQuotaHistory,
+  computePaceAdjustedPressure,
+  indexWeeklyBurnAnalytics,
+  toAdviceBurnSummary,
+  type QuotaPoolAnalytics,
+} from "./quota-analytics.js"
+import { formatBurnAdviceClause } from "./quota-analytics-report.js"
 
-/** Identifier of the default weekly-pressure-first ranking strategy. */
-export const ADVISE_STRATEGY = "weekly-pressure-first" as const
-
-/** Standard length of a weekly quota window in hours. */
-export const HOURS_PER_WEEK = 168
-
-/** Standard length of a 5-hour quota window in hours. */
-export const HOURS_PER_FIVE_HOUR_WINDOW = 5
-
-/** Standard length of a daily quota window in hours. */
-export const HOURS_PER_DAY = 24
-
-/** Minimum remaining-hours denominator (1 minute) preventing division spikes near reset. */
-export const MIN_PRESSURE_HOURS = 1 / 60
+export {
+  ADVISE_STRATEGY,
+  HOURS_PER_DAY,
+  HOURS_PER_FIVE_HOUR_WINDOW,
+  HOURS_PER_WEEK,
+  MIN_PRESSURE_HOURS,
+  NON_CODING_POOLS,
+  periodHoursOfWindow,
+}
+export type {
+  AdviceAnswer,
+  AdviceBurnSummary,
+  AdviceCandidate,
+  AdviceExclusion,
+  AdviceExclusionKind,
+  AdviceWindowSummary,
+  AdviseOptions,
+}
 
 /** Threshold below which two floating-point urgencies are treated as equal for tie-breaking. */
 const URGENCY_TIE_EPSILON = 1e-12
 
-/** Non-coding media model pools excluded from manual advice unless `--all-pools` is requested. */
-export const NON_CODING_POOLS: ReadonlySet<string> = new Set([
-  "video",
-  "image",
-  "audio",
-  "speech",
-  "music",
-])
-
-/** Normalized summary of one window contributing to an advised pool. */
-export interface AdviceWindowSummary {
-  readonly window: string
-  readonly shareLeft: number
-  readonly resetAt?: string
-  readonly hoursUntilReset?: number
-  readonly idle: boolean
-}
-
-/** One eligible subscription pool recommended for manual work. */
-export interface AdviceCandidate {
-  readonly rank: number
-  readonly subscription: string
-  readonly label: string
-  readonly pool: string
-  readonly source?: string
-  readonly usableShareLeft: number
-  /** Weekly share lost per hour until weekly reset (`weeklyShareLeft / hoursUntilWeeklyReset`). */
-  readonly weeklyPressurePerHour?: number
-  /** Dimensionless pace multiple (`weeklyPressurePerHour * 168`; `1.0` = freshly reset on-pace). */
-  readonly weeklyUrgency?: number
-  /** Primary urgency metric used as the primary sort key. */
-  readonly primaryUrgency: number
-  /** False when the pool has an untouched rolling 5h clock (`window idle`). */
-  readonly fiveHourActive: boolean
-  readonly week?: AdviceWindowSummary
-  readonly fiveHour?: AdviceWindowSummary
-  readonly reason: string
-}
-
-/** Category describing why a subscription or pool was excluded from recommendations. */
-export type AdviceExclusionKind = "unknown" | "exhausted" | "rate_limited" | "stale" | "media_pool"
-
-/** One subscription or pool excluded from manual recommendations with its explicit reason. */
-export interface AdviceExclusion {
-  readonly subscription: string
-  readonly label: string
-  readonly pool?: string
-  readonly kind: AdviceExclusionKind
-  readonly reason: string
-}
-
-/** Options controlling manual-task subscription advice evaluation. */
-export interface AdviseOptions {
-  readonly now?: Date
-  readonly subscription?: string
-  readonly includeAllPools?: boolean
-  readonly dismissals?: readonly AdviceDismissal[]
-}
-
-/** Deterministic output of `adviseSubscriptions` and `GET /v1/advise`. */
-export interface AdviceAnswer {
-  readonly readAt: string
-  readonly strategy: typeof ADVISE_STRATEGY
-  readonly includeAllPools: boolean
-  readonly subscriptionFilter?: string
-  readonly recommended: readonly AdviceCandidate[]
-  readonly excluded: readonly AdviceExclusion[]
-  readonly dismissals?: readonly AdviceDismissal[]
-}
-
 /** Internal candidate before final rank assignment. */
 interface ScoredCandidate extends Omit<AdviceCandidate, "rank"> {
   readonly fiveHourResetMs: number
+  readonly paceAdjusted: boolean
 }
 
 /**
@@ -135,16 +93,22 @@ export function adviseSubscriptions(
       ? options.subscription.trim()
       : undefined
 
+  const weeklyAnalytics =
+    options.history && options.history.length > 0
+      ? indexWeeklyBurnAnalytics(analyzeQuotaHistory(options.history, { now: new Date(nowMs) }))
+      : undefined
+
   const scored: ScoredCandidate[] = []
   const excluded: AdviceExclusion[] = []
   for (const subscription of limits.subscriptions) {
     if (subscriptionFilter !== undefined && subscription.id !== subscriptionFilter) continue
-    evaluateSubscription(subscription, nowMs, includeAllPools, scored, excluded)
+    evaluateSubscription(subscription, nowMs, includeAllPools, weeklyAnalytics, scored, excluded)
   }
 
   scored.sort(compareCandidates)
+  const anyPaceAdjusted = scored.some((candidate) => candidate.paceAdjusted)
   const recommended: AdviceCandidate[] = scored.map((candidate, index) => {
-    const { fiveHourResetMs: _ignored, ...publicFields } = candidate
+    const { fiveHourResetMs: _ignoredReset, paceAdjusted: _ignoredPace, ...publicFields } = candidate
     return { rank: index + 1, ...publicFields }
   })
 
@@ -157,6 +121,7 @@ export function adviseSubscriptions(
   return {
     readAt: limits.readAt,
     strategy: ADVISE_STRATEGY,
+    ...(anyPaceAdjusted ? { paceAdjusted: true } : {}),
     includeAllPools,
     ...(subscriptionFilter !== undefined ? { subscriptionFilter } : {}),
     recommended,
@@ -165,23 +130,11 @@ export function adviseSubscriptions(
   }
 }
 
-/** Nominal duration in hours of a named window (e.g. `week`, `5h`, `day`, `24h`). */
-export function periodHoursOfWindow(windowName: string): number {
-  const lower = windowName.toLowerCase()
-  if (lower === "week" || lower === "weekly") return HOURS_PER_WEEK
-  if (lower === "5h") return HOURS_PER_FIVE_HOUR_WINDOW
-  if (lower === "day" || lower === "daily") return HOURS_PER_DAY
-  const hoursMatch = /^(\d+)h$/.exec(lower)
-  if (hoursMatch) return Math.max(1, Number.parseInt(hoursMatch[1]!, 10))
-  const daysMatch = /^(\d+)d$/.exec(lower)
-  if (daysMatch) return Math.max(1, Number.parseInt(daysMatch[1]!, 10)) * HOURS_PER_DAY
-  return HOURS_PER_WEEK
-}
-
 function evaluateSubscription(
   subscription: LimitsSubscription,
   nowMs: number,
   includeAllPools: boolean,
+  weeklyAnalytics: ReadonlyMap<string, QuotaPoolAnalytics> | undefined,
   scored: ScoredCandidate[],
   excluded: AdviceExclusion[],
 ): void {
@@ -232,7 +185,8 @@ function evaluateSubscription(
       excluded.push(exclusion)
       continue
     }
-    scored.push(scoreEligiblePool(subscription, pool, windows, nowMs))
+    const poolAnalytics = weeklyAnalytics?.get(`${subscription.id}\0${pool}`)
+    scored.push(scoreEligiblePool(subscription, pool, windows, nowMs, poolAnalytics))
   }
 }
 
@@ -310,6 +264,7 @@ function scoreEligiblePool(
   pool: string,
   windows: readonly LimitsWindow[],
   nowMs: number,
+  weeklyAnalytics?: QuotaPoolAnalytics,
 ): ScoredCandidate {
   const summaries = windows.map((window) => summarizeWindow(window, nowMs))
   const usableShareLeft = summaries.reduce((min, summary) => Math.min(min, summary.shareLeft), 1)
@@ -320,14 +275,14 @@ function scoreEligiblePool(
 
   let weeklyPressurePerHour: number | undefined
   let weeklyUrgency: number | undefined
+  let paceAdjusted = false
+  let primaryUrgency = 0
   if (week !== undefined && week.hoursUntilReset !== undefined) {
     weeklyPressurePerHour = week.shareLeft / Math.max(MIN_PRESSURE_HOURS, week.hoursUntilReset)
     weeklyUrgency = weeklyPressurePerHour * HOURS_PER_WEEK
-  }
-
-  let primaryUrgency = 0
-  if (weeklyUrgency !== undefined) {
-    primaryUrgency = weeklyUrgency
+    const pace = computePaceAdjustedPressure(weeklyPressurePerHour, weeklyAnalytics)
+    primaryUrgency = pace.effectivePressurePerHour * HOURS_PER_WEEK
+    paceAdjusted = pace.adjusted
   } else {
     const activeFallback = longestActiveWindow(summaries)
     if (activeFallback !== undefined && activeFallback.hoursUntilReset !== undefined) {
@@ -336,6 +291,11 @@ function scoreEligiblePool(
         periodHoursOfWindow(activeFallback.window)
     }
   }
+
+  const burn = weeklyAnalytics ? toAdviceBurnSummary(weeklyAnalytics) : undefined
+  const burnClause = formatBurnAdviceClause(burn)
+  const baseReason = buildCandidateReason(week, fiveHour, weeklyPressurePerHour)
+  const reason = burnClause ? `${baseReason} · ${burnClause}` : baseReason
 
   const fiveHourActive = fiveHour === undefined ? true : !fiveHour.idle
   const fiveHourResetMs =
@@ -355,8 +315,10 @@ function scoreEligiblePool(
     fiveHourActive,
     ...(week !== undefined ? { week } : {}),
     ...(fiveHour !== undefined ? { fiveHour } : {}),
-    reason: buildCandidateReason(week, fiveHour, weeklyPressurePerHour),
+    ...(burn !== undefined ? { burn } : {}),
+    reason,
     fiveHourResetMs,
+    paceAdjusted,
   }
 }
 

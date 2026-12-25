@@ -12,18 +12,20 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { answerJson } from "./http-answer.js"
 import { reportNote } from "./output.js"
+import { QUOTA_ANALYTICS_LOOKBACK_DAYS, analyzeQuotaHistory } from "./quota-analytics.js"
 import {
   DEFAULT_QUOTA_HISTORY_LIMIT,
   MAX_QUOTA_HISTORY_LIMIT,
   isValidSubscriptionId,
   parseReportedQuotaSnapshot,
   readQuotaHistory,
+  readQuotaHistoryForAnalytics,
   readQuotaSnapshot,
   recordQuotaSnapshot,
 } from "./quota-store.js"
 
 /** Allowed query parameter keys on GET /v1/limits/history. */
-const ALLOWED_HISTORY_PARAMS = new Set(["subscription", "since", "until", "limit"])
+const ALLOWED_HISTORY_PARAMS = new Set(["subscription", "since", "until", "limit", "summary"])
 
 /** Dependencies for handling `/v1/limits/*` management routes. */
 export interface QuotaRouteOptions {
@@ -127,13 +129,54 @@ export async function handleQuotaRoute(
       limit = parsedLimit
     }
 
+    const summaryRaw = parsedUrl.searchParams.get("summary")
+    let wantSummary = false
+    if (summaryRaw !== null) {
+      const normalized = summaryRaw.trim().toLowerCase()
+      if (normalized === "1" || normalized === "true") {
+        wantSummary = true
+      } else if (normalized === "0" || normalized === "false") {
+        wantSummary = false
+      } else {
+        answerJson(response, 400, {
+          error: {
+            kind: "invalid_request",
+            message: `invalid summary flag ${JSON.stringify(summaryRaw)}; expected 1, true, 0, or false`,
+          },
+        })
+        return true
+      }
+    }
+
     const entries = readQuotaHistory(options.stateDir(), {
       ...(subscription ? { subscription } : {}),
       ...(sinceMs !== undefined ? { sinceMs } : {}),
       ...(untilMs !== undefined ? { untilMs } : {}),
       limit,
     })
-    answerJson(response, 200, { entries })
+    if (!wantSummary) {
+      answerJson(response, 200, { entries })
+      return true
+    }
+
+    const now = options.now()
+    const summaryEntries =
+      limitRaw !== undefined
+        ? entries
+        : readQuotaHistoryForAnalytics(options.stateDir(), {
+            ...(subscription ? { subscription } : {}),
+            sinceMs:
+              sinceMs !== undefined
+                ? sinceMs
+                : now.getTime() - QUOTA_ANALYTICS_LOOKBACK_DAYS * 86_400_000,
+            ...(untilMs !== undefined ? { untilMs } : {}),
+          })
+    const summary = analyzeQuotaHistory(summaryEntries, {
+      now,
+      ...(sinceRaw ? { since: sinceRaw } : {}),
+      ...(untilRaw ? { until: untilRaw } : {}),
+    })
+    answerJson(response, 200, { entries, summary })
     return true
   }
 

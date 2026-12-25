@@ -81,8 +81,9 @@ quotapus sync-quota
 # Add --claude-statusline to wire Claude Code's statusLine without overwriting custom user settings
 quotapus sync-quota install --yes --claude-statusline
 
-# Inspect recorded quota history across providers
+# Inspect recorded quota history and burn-rate / projected-waste summary across providers
 quotapus limits --history --limit 20
+quotapus limits --history --summary
 ```
 
 To remove the periodic timer and quotapus-managed Claude `statusLine` later, run `quotapus sync-quota uninstall` (also run automatically by `quotapus uninstall`).

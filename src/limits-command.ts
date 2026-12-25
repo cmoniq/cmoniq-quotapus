@@ -10,6 +10,7 @@ import type { QuotapusConfig } from "./config.js"
 import { getLogger } from "./logger.js"
 import { renderLimits, renderLimitsHistory } from "./limits-report.js"
 import { printResult, reportNote, reportRefusal } from "./output.js"
+import { renderLimitsHistorySummary } from "./quota-analytics-report.js"
 import { requestQuotapusJson } from "./remote-client.js"
 
 /** How long the command waits for the server before it gives up. */
@@ -34,15 +35,16 @@ export async function showLimits(
   const port = portOfUrl(baseUrl)
 
   const wantHistory = argv.includes("--history")
-  const historyOnlyFlags = ["--subscription", "--since", "--until", "--limit"]
+  const wantSummary = argv.includes("--summary")
+  const historyOnlyFlags = ["--summary", "--subscription", "--since", "--until", "--limit"]
   if (!wantHistory && historyOnlyFlags.some((flag) => hasFlag(argv, flag))) {
     reportRefusal(
-      "REFUSED: --subscription, --since, --until, and --limit require --history.\nThe way out:\n  1. Pass --history alongside those filter flags.",
+      "REFUSED: --summary, --subscription, --since, --until, and --limit require --history.\nThe way out:\n  1. Pass --history alongside those filter flags.",
       "quotapus.command.refused",
     )
     return 2
   }
-  const path = wantHistory ? buildHistoryPath(argv) : "/limits"
+  const path = wantHistory ? buildHistoryPath(argv, wantSummary) : "/limits"
 
   reportNote("quotapus asks the running server for the room left", "quotapus.server.called", {
     endpoint: baseUrl,
@@ -66,16 +68,23 @@ export async function showLimits(
     printResult(JSON.stringify(reply.body, null, 2))
     return 0
   }
-  printResult(wantHistory ? renderLimitsHistory(reply.body) : renderLimits(reply.body))
+  printResult(
+    wantHistory
+      ? wantSummary
+        ? renderLimitsHistorySummary(reply.body)
+        : renderLimitsHistory(reply.body)
+      : renderLimits(reply.body),
+  )
   return 0
 }
 
-function buildHistoryPath(argv: readonly string[]): string {
+function buildHistoryPath(argv: readonly string[], wantSummary: boolean): string {
   const params = new URLSearchParams()
   const subscription = flagValue(argv, "--subscription")
   const since = flagValue(argv, "--since")
   const until = flagValue(argv, "--until")
   const limit = flagValue(argv, "--limit")
+  if (wantSummary) params.set("summary", "1")
   if (subscription) params.set("subscription", subscription)
   if (since) params.set("since", since)
   if (until) params.set("until", until)
