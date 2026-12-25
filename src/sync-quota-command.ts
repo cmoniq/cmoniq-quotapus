@@ -20,8 +20,10 @@ import {
   formatClaudeStatusLine,
   parseClaudeStatusLineInput,
 } from "./quota-collectors.js"
+import type { AdviceAnswer } from "./advise.js"
 import type { QuotaSnapshotInput } from "./quota-store.js"
 import { requestQuotapusJson, resolveRemoteTarget } from "./remote-client.js"
+import { publishQuotaAdviceToRizzstructions } from "./rizzstructions-publish.js"
 
 /** Supported active CLI provider collectors for `quotapus sync-quota`. */
 export const CLI_QUOTA_PROVIDERS = ["google", "openai"] as const
@@ -159,6 +161,10 @@ export async function runSyncQuotaCommand(
     })
   }
 
+  if (!dryRun && target && target.ok && results.some((entry) => entry.ok)) {
+    await syncAdviceToLocalRizzstructions(target.baseUrl, target.apiToken, 3_000)
+  }
+
   const failed = results.filter((entry) => !entry.ok)
   if (wantJson) {
     printResult(JSON.stringify({ dryRun, machineId, results }, null, 2))
@@ -250,6 +256,8 @@ async function runClaudeStatusLineSync(options: {
     return 1
   }
 
+  await syncAdviceToLocalRizzstructions(target.baseUrl, target.apiToken, STATUSLINE_PUSH_TIMEOUT_MS)
+
   if (options.wantJson) {
     printResult(
       JSON.stringify({ ok: true, recordedHistory: push.recordedHistory, snapshot }, null, 2),
@@ -258,6 +266,28 @@ async function runClaudeStatusLineSync(options: {
     printResult(options.printStatus ? statusText : `claude: synced (${statusText})`)
   }
   return 0
+}
+
+/** Fetch fresh advice from the quotapus target and best-effort push it to local rizzstructions. */
+async function syncAdviceToLocalRizzstructions(
+  baseUrl: string,
+  apiToken: string | undefined,
+  timeoutMs: number,
+): Promise<void> {
+  try {
+    const reply = await requestQuotapusJson({
+      baseUrl,
+      path: "/v1/advise",
+      method: "GET",
+      timeoutMs,
+      ...(apiToken ? { apiToken } : {}),
+    })
+    if (reply.ok && reply.body && typeof reply.body === "object") {
+      await publishQuotaAdviceToRizzstructions(reply.body as AdviceAnswer)
+    }
+  } catch {
+    // Best-effort fail-open: never disturb quota sync or Claude statusLine output.
+  }
 }
 
 async function pushSnapshot(

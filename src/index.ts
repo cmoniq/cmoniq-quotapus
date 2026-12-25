@@ -159,7 +159,32 @@ export {
   renderAdvice,
   renderAdviceSummary,
 } from "./advise-report.js"
-export { answerAdviseRoute } from "./advise-route.js"
+export {
+  ADVISE_DISMISSALS_FILENAME,
+  DEFAULT_DISMISS_HOURS,
+  DISMISS_ALL_TARGET,
+  MAX_DISMISS_HOURS,
+  MIN_DISMISS_HOURS,
+  addAdviceDismissal,
+  adviseDismissalsPath,
+  clearAdviceDismissals,
+  isCandidateDismissed,
+  parseDismissDurationHours,
+  readActiveDismissals,
+} from "./advise-dismiss-store.js"
+export type {
+  AddAdviceDismissalInput,
+  AddAdviceDismissalResult,
+  AdviceDismissal,
+} from "./advise-dismiss-store.js"
+export {
+  QUOTA_ADVICE_NAMESPACE,
+  RIZZSTRUCTIONS_PUBLISH_TIMEOUT_MS,
+  publishQuotaAdviceToRizzstructions,
+  rizzstructionsServiceUrl,
+} from "./rizzstructions-publish.js"
+export type { PublishQuotaAdviceOptions } from "./rizzstructions-publish.js"
+export { answerAdviseDismissRoute, answerAdviseRoute, computeCurrentAdvice } from "./advise-route.js"
 export { QUOTAPUS_ADVISE_LEVEL, runAdviseCommand } from "./advise-command.js"
 export { readLimits } from "./limits.js"
 export type {

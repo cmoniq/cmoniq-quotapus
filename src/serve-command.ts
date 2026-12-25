@@ -10,12 +10,14 @@
  * alongside the HTTP server and stops cleanly on shutdown.
  */
 
+import { computeCurrentAdvice } from "./advise-route.js"
 import { configIgnoredWarning } from "./cli-refusals.js"
 import { ConfigHolder, defaultQuotapusStateDir, type QuotapusConfig } from "./config.js"
 import { loadQuotapusExtension, type QuotapusExtension } from "./extension.js"
 import { readLimits } from "./limits.js"
 import { getLogger } from "./logger.js"
 import { printResult, reportNote, reportWarning } from "./output.js"
+import { publishQuotaAdviceToRizzstructions } from "./rizzstructions-publish.js"
 import { createScheduleRouteHandler } from "./schedule-routes.js"
 import type { SecretReader } from "./secrets.js"
 import { resolveServerBind } from "./server-auth.js"
@@ -60,6 +62,16 @@ export async function serve(options: ServeOptions): Promise<void> {
     }
   }
   const resolveStateDir = (): string => holder.config.stateDir ?? defaultQuotapusStateDir(env)
+  const pushLocalAdvice = (): void => {
+    void computeCurrentAdvice({
+      config: () => holder.config,
+      subscriptionKey: (name) => readSubscriptionKey(reader, holder.config, name),
+      stateDir: resolveStateDir,
+    })
+      .then((advice) => publishQuotaAdviceToRizzstructions(advice, { env }))
+      .catch(() => {})
+  }
+  scheduleListeners.add(pushLocalAdvice)
   const extraRoute = createScheduleRouteHandler({
     stateDir: resolveStateDir,
     onScheduleChange: notifyScheduleChange,
@@ -76,6 +88,7 @@ export async function serve(options: ServeOptions): Promise<void> {
     extraRoute,
   })
   const port = await server.listen(config.port, bind.host)
+  pushLocalAdvice()
   printResult(`quotapus listens on ${bind.host}:${port}`)
   reportNote("quotapus serves the calls of the tools", "quotapus.serve.started", {
     host: bind.host,

@@ -1,15 +1,46 @@
 /**
- * HTTP route handler for `GET /v1/advise` (SRQ-QTP-024).
+ * HTTP route handlers for `GET /v1/advise`, `POST /v1/advise/dismiss`, and
+ * `DELETE /v1/advise/dismiss` (SRQ-QTP-024, SRQ-QTP-025).
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http"
-import { adviseSubscriptions } from "./advise.js"
+import { adviseSubscriptions, type AdviceAnswer } from "./advise.js"
+import {
+  addAdviceDismissal,
+  clearAdviceDismissals,
+  readActiveDismissals,
+} from "./advise-dismiss-store.js"
 import { answerJson } from "./http-answer.js"
 import { readLimits, type LimitsDependencies } from "./limits.js"
+import { reportNote } from "./output.js"
 import { isValidSubscriptionId } from "./quota-store.js"
+import { publishQuotaAdviceToRizzstructions } from "./rizzstructions-publish.js"
 
 /** Allowed query parameter keys on `GET /v1/advise`. */
 const ALLOWED_ADVISE_PARAMS = new Set(["subscription", "allPools"])
+
+/** Allowed query parameter keys on `DELETE /v1/advise/dismiss`. */
+const ALLOWED_CLEAR_PARAMS = new Set(["subscription", "pool"])
+
+/** Maximum JSON body size accepted by `POST /v1/advise/dismiss` (16 KiB). */
+const MAX_DISMISS_BODY_BYTES = 16_384
+
+/** Compute full advice including active dismissals from `stateDir` when configured. */
+export async function computeCurrentAdvice(
+  dependencies: LimitsDependencies,
+  options: { readonly subscription?: string; readonly includeAllPools?: boolean } = {},
+): Promise<AdviceAnswer> {
+  const now = dependencies.now ? dependencies.now() : new Date()
+  const limits = await readLimits(dependencies)
+  const stateDir = dependencies.stateDir?.()
+  const dismissals = stateDir ? readActiveDismissals(stateDir, now) : undefined
+  return adviseSubscriptions(limits, {
+    includeAllPools: options.includeAllPools === true,
+    ...(options.subscription !== undefined ? { subscription: options.subscription } : {}),
+    ...(dismissals !== undefined ? { dismissals } : {}),
+    now,
+  })
+}
 
 /** Handle `/v1/advise` behind `QuotapusServer`'s fail-closed bearer auth. */
 export async function answerAdviseRoute(
@@ -75,11 +106,118 @@ export async function answerAdviseRoute(
     }
   }
 
-  const limits = await readLimits(dependencies)
-  const advice = adviseSubscriptions(limits, {
+  const advice = await computeCurrentAdvice(dependencies, {
     includeAllPools,
     ...(subscription !== undefined ? { subscription } : {}),
-    ...(dependencies.now ? { now: dependencies.now() } : {}),
   })
+  if (subscription === undefined && !includeAllPools) {
+    void publishQuotaAdviceToRizzstructions(advice)
+  }
   answerJson(response, 200, advice)
+}
+
+/** Handle `POST /v1/advise/dismiss` and `DELETE /v1/advise/dismiss` (SRQ-QTP-025). */
+export async function answerAdviseDismissRoute(
+  request: IncomingMessage,
+  response: ServerResponse,
+  dependencies: LimitsDependencies,
+): Promise<void> {
+  const method = request.method ?? "GET"
+  if (method !== "POST" && method !== "DELETE") {
+    answerJson(response, 405, {
+      error: { kind: "method_not_allowed", message: `${method} not allowed on /v1/advise/dismiss` },
+    })
+    return
+  }
+
+  const stateDir = dependencies.stateDir?.()
+  if (!stateDir) {
+    answerJson(response, 503, {
+      error: {
+        kind: "state_unavailable",
+        message: "quotapus server has no stateDir configured for persisting advice dismissals",
+      },
+    })
+    return
+  }
+
+  const now = dependencies.now ? dependencies.now() : new Date()
+  if (method === "POST") {
+    const body = await readDismissJsonBody(request)
+    if (!body.ok) {
+      answerJson(response, body.status, { error: { kind: "invalid_request", message: body.reason } })
+      return
+    }
+    const added = addAdviceDismissal(stateDir, body.value, now)
+    if (!added.ok) {
+      answerJson(response, 400, { error: { kind: "invalid_request", message: added.reason } })
+      return
+    }
+    const advice = await computeCurrentAdvice(dependencies)
+    void publishQuotaAdviceToRizzstructions(advice)
+    reportNote("quotapus dismissed subscription advice nudge", "quotapus.advise.dismissed", {
+      subscription: added.dismissal.subscription,
+      ...(added.dismissal.pool ? { pool: added.dismissal.pool } : {}),
+      until: added.dismissal.until,
+    })
+    answerJson(response, 200, { dismissal: added.dismissal, active: added.active, advice })
+    return
+  }
+
+  const parsedUrl = new URL(request.url ?? "/v1/advise/dismiss", "http://127.0.0.1")
+  for (const key of parsedUrl.searchParams.keys()) {
+    if (!ALLOWED_CLEAR_PARAMS.has(key)) {
+      answerJson(response, 400, {
+        error: {
+          kind: "invalid_request",
+          message: `unknown query parameter "${key}"; allowed: ${[...ALLOWED_CLEAR_PARAMS].join(", ")}`,
+        },
+      })
+      return
+    }
+  }
+  const subRaw = parsedUrl.searchParams.get("subscription")?.trim() || undefined
+  if (subRaw !== undefined && subRaw !== "*" && !isValidSubscriptionId(subRaw)) {
+    answerJson(response, 400, {
+      error: { kind: "invalid_request", message: `invalid subscription filter: ${JSON.stringify(subRaw)}` },
+    })
+    return
+  }
+  const poolRaw = parsedUrl.searchParams.get("pool")?.trim() || undefined
+  const cleared = clearAdviceDismissals(
+    stateDir,
+    { ...(subRaw ? { subscription: subRaw } : {}), ...(poolRaw ? { pool: poolRaw } : {}) },
+    now,
+  )
+  const advice = await computeCurrentAdvice(dependencies)
+  void publishQuotaAdviceToRizzstructions(advice)
+  reportNote("quotapus cleared subscription advice dismissals", "quotapus.advise.dismiss_cleared", {
+    removed: cleared.removed,
+  })
+  answerJson(response, 200, { removed: cleared.removed, active: cleared.active, advice })
+}
+
+async function readDismissJsonBody(
+  request: IncomingMessage,
+): Promise<
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly status: number; readonly reason: string }
+> {
+  const chunks: Buffer[] = []
+  let total = 0
+  for await (const chunk of request) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    total += buf.length
+    if (total > MAX_DISMISS_BODY_BYTES) {
+      return { ok: false, status: 413, reason: `request body exceeds ${MAX_DISMISS_BODY_BYTES} bytes` }
+    }
+    chunks.push(buf)
+  }
+  const text = Buffer.concat(chunks).toString("utf8").trim()
+  if (text.length === 0) return { ok: true, value: {} }
+  try {
+    return { ok: true, value: JSON.parse(text) as unknown }
+  } catch (err) {
+    return { ok: false, status: 400, reason: `invalid JSON body: ${err instanceof Error ? err.message : String(err)}` }
+  }
 }

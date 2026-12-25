@@ -106,6 +106,21 @@ export function renderAdvice(answer: unknown): string {
     }
   }
 
+  const dismissals = value.dismissals ?? []
+  if (dismissals.length > 0) {
+    lines.push("")
+    lines.push("Dismissed nudges:")
+    for (const entry of dismissals) {
+      const target =
+        entry.subscription === "*"
+          ? "all subscriptions"
+          : entry.pool !== undefined
+            ? `${entry.subscription} / ${entry.pool}`
+            : entry.subscription
+      lines.push(`  - ${target} until ${entry.until}`)
+    }
+  }
+
   return lines.join("\n")
 }
 

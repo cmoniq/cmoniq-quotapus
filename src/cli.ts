@@ -70,8 +70,8 @@ const USAGE = [
   "  quotapus check [--config <path>]   tell whether the process could start",
   "  quotapus limits [--config <path>] [--history] [--subscription <id>] [--since <iso>] [--until <iso>] [--limit <n>] [--json]",
   "                                     tell the room left or recorded history in the subscriptions",
-  "  quotapus advise [--config <path>] [--subscription <id>] [--all-pools] [--json]",
-  "                                     recommend which subscription pool to use for manual tasks right now",
+  "  quotapus advise [dismiss] [--config <path>] [--subscription <id>] [--all-pools] [--json]",
+  "                                     recommend which subscription pool to use (or dismiss switch nudges)",
   "  quotapus unreserved <add|list|remove> [options]",
   "                                     manage one-off unreserved calendar windows",
   "  quotapus sync-activity [--machine <id>] [--subscription <id>] [--dry-run] [--json]",
@@ -237,7 +237,7 @@ async function run(argv: string[]): Promise<number> {
     return await runSyncQuotaCommand(rest, explicitConfigPathOf(argv))
   }
   if (command === "advise") {
-    return await runAdviseCommand(rest, explicitConfigPathOf(argv))
+    return await runAdviseCommand(resolved.path[1], rest, explicitConfigPathOf(argv))
   }
 
   reportNote("quotapus starts the command of the command line", "quotapus.run.started", { command })

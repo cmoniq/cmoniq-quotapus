@@ -11,7 +11,7 @@ ai_reason: "Written from the requirements that Simon approved on 2026-12-05 (dra
 >
 > **Required by:** [PRQ-QTP-002](../intent/PRQ-QTP-002-model-usage-follows-the-room-left-in-the-subscriptions.md)
 >
-> **Realised by:** `src/limits.ts`, `src/token-plan.ts`, `src/quota-parse.ts`, `src/quota-store.ts`, `src/quota-evaluate.ts`, `src/quota-routes.ts`, `src/quota-parsers.ts`, `src/quota-collectors.ts`, `src/sync-quota-command.ts`, `src/advise.ts`, `src/advise-report.ts`, `src/advise-route.ts`, `src/advise-command.ts`, `src/limits-report.ts`, `src/server.ts`, `src/cli.ts`
+> **Realised by:** `src/limits.ts`, `src/token-plan.ts`, `src/quota-parse.ts`, `src/quota-store.ts`, `src/quota-evaluate.ts`, `src/quota-routes.ts`, `src/quota-parsers.ts`, `src/quota-collectors.ts`, `src/sync-quota-command.ts`, `src/advise.ts`, `src/advise-dismiss-store.ts`, `src/advise-report.ts`, `src/advise-route.ts`, `src/advise-command.ts`, `src/rizzstructions-publish.ts`, `src/limits-report.ts`, `src/server.ts`, `src/cli.ts`
 
 
 ## Story

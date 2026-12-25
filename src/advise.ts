@@ -6,6 +6,7 @@
  * Pure, deterministic, and transitive: takes a `LimitsAnswer` and never performs I/O.
  */
 
+import type { AdviceDismissal } from "./advise-dismiss-store.js"
 import {
   buildCandidateReason,
   describeExhaustedWindow,
@@ -87,6 +88,7 @@ export interface AdviseOptions {
   readonly now?: Date
   readonly subscription?: string
   readonly includeAllPools?: boolean
+  readonly dismissals?: readonly AdviceDismissal[]
 }
 
 /** Deterministic output of `adviseSubscriptions` and `GET /v1/advise`. */
@@ -97,6 +99,7 @@ export interface AdviceAnswer {
   readonly subscriptionFilter?: string
   readonly recommended: readonly AdviceCandidate[]
   readonly excluded: readonly AdviceExclusion[]
+  readonly dismissals?: readonly AdviceDismissal[]
 }
 
 /** Internal candidate before final rank assignment. */
@@ -145,6 +148,12 @@ export function adviseSubscriptions(
     return { rank: index + 1, ...publicFields }
   })
 
+  const activeDismissals =
+    options.dismissals?.filter((entry) => {
+      const untilMs = Date.parse(entry.until)
+      return !Number.isNaN(untilMs) && untilMs > nowMs
+    }) ?? []
+
   return {
     readAt: limits.readAt,
     strategy: ADVISE_STRATEGY,
@@ -152,6 +161,7 @@ export function adviseSubscriptions(
     ...(subscriptionFilter !== undefined ? { subscriptionFilter } : {}),
     recommended,
     excluded,
+    ...(activeDismissals.length > 0 ? { dismissals: activeDismissals } : {}),
   }
 }
 

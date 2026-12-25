@@ -23,6 +23,7 @@ const LEVELS: readonly (readonly string[])[] = [
   ["check"],
   ["limits"],
   ["advise"],
+  ["advise", "dismiss"],
   ["unreserved"],
   ["sync-activity"],
   ["sync-quota"],
