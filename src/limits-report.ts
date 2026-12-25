@@ -6,6 +6,10 @@
  * reason: the report says what it does not know.
  */
 
+import { adviseSubscriptions } from "./advise.js"
+import { renderAdviceSummary } from "./advise-report.js"
+import type { LimitsAnswer as DomainLimitsAnswer } from "./limits.js"
+
 /** The answer of the server about the room left, as the report reads it. */
 interface LimitsAnswer {
   readonly readAt?: string
@@ -66,6 +70,11 @@ export function renderLimits(answer: unknown): string {
         lines.push(`  ${window.model} ${window.window}: unknown — ${window.reason ?? "no reason"}`)
       }
     }
+  }
+  if (Array.isArray(value.subscriptions) && value.subscriptions.length > 0) {
+    const advice = adviseSubscriptions(value as DomainLimitsAnswer)
+    lines.push("")
+    lines.push(renderAdviceSummary(advice))
   }
   return lines.join("\n")
 }

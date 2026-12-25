@@ -7,7 +7,7 @@ Local loopback (`127.0.0.1`) OpenAI-compatible gateway and subscription-room rep
 ## Documentation
 - [README](README.md): Overview, capabilities at a glance, quick start, Free Core vs. Pro overview, and Cmoniq companions.
 - [Quickstart](docs/quickstart.md): 5-minute install, sample config, copy-paste agent setup prompt, core HTTP/CLI recipes, and clean uninstall.
-- [Technical Reference](docs/reference.md): Complete CLI commands and flags, HTTP routes (`/v1/chat/completions`, `/v1/models`, `/limits`, `/v1/limits/:subscription`, `/v1/limits/history`, `/v1/unreserved-windows`, `/v1/activity`, `/health`), optional non-loopback auth (`QUOTAPUS_API_TOKEN`), hot-reloading JSON config, lockodile secret schemes, `systemd --user` setup, extension seam, and structured logs.
+- [Technical Reference](docs/reference.md): Complete CLI commands and flags, HTTP routes (`/v1/chat/completions`, `/v1/models`, `/limits`, `/v1/advise`, `/v1/limits/:subscription`, `/v1/limits/history`, `/v1/unreserved-windows`, `/v1/activity`, `/health`), optional non-loopback auth (`QUOTAPUS_API_TOKEN`), hot-reloading JSON config, lockodile secret schemes, `systemd --user` setup, extension seam, and structured logs.
 - [Install skill](skills/install-quotapus/SKILL.md): Self-contained bootstrap procedure for install, `init`, `doctor`, `update`, and `uninstall`.
 - [Architecture diagram spec](assets/architecture.json): Machine-readable before-and-after gateway comparison (scattered keys and blind limits vs. one governed loopback gateway with `lockodile` keys and live room).
 
@@ -18,6 +18,7 @@ Local loopback (`127.0.0.1`) OpenAI-compatible gateway and subscription-room rep
 - `quotapus serve [--config <path>]`
 - `quotapus check [--config <path>]`
 - `quotapus limits [--config <path>] [--history] [--subscription <id>] [--since <iso>] [--until <iso>] [--limit <n>] [--json]`
+- `quotapus advise [--config <path>] [--subscription <id>] [--all-pools] [--json]`
 - `quotapus unreserved <add|list|remove> [options]`
 - `quotapus sync-activity [--machine <id>] [--subscription <id>] [--dry-run] [--json]`
 - `quotapus sync-quota [--provider <google|openai>...] [--from-claude-statusline] [--print-status] [--machine <id>] [--dry-run] [--json]`

@@ -30,6 +30,7 @@
  */
 
 import { QUOTAPUS_SYNC_ACTIVITY_LEVEL, runSyncActivityCommand } from "./activity-command.js"
+import { QUOTAPUS_ADVISE_LEVEL, runAdviseCommand } from "./advise-command.js"
 import { QUOTAPUS_SYNC_QUOTA_LEVEL, runSyncQuotaCommand } from "./sync-quota-command.js"
 import {
   asksForUsage,
@@ -69,6 +70,8 @@ const USAGE = [
   "  quotapus check [--config <path>]   tell whether the process could start",
   "  quotapus limits [--config <path>] [--history] [--subscription <id>] [--since <iso>] [--until <iso>] [--limit <n>] [--json]",
   "                                     tell the room left or recorded history in the subscriptions",
+  "  quotapus advise [--config <path>] [--subscription <id>] [--all-pools] [--json]",
+  "                                     recommend which subscription pool to use for manual tasks right now",
   "  quotapus unreserved <add|list|remove> [options]",
   "                                     manage one-off unreserved calendar windows",
   "  quotapus sync-activity [--machine <id>] [--subscription <id>] [--dry-run] [--json]",
@@ -120,6 +123,7 @@ const LEVELS: LevelNode = {
       flags: ["--config", "--history", "--subscription", "--since", "--until", "--limit", "--json"],
       children: [],
     },
+    QUOTAPUS_ADVISE_LEVEL,
     QUOTAPUS_UNRESERVED_LEVEL,
     QUOTAPUS_SYNC_ACTIVITY_LEVEL,
     QUOTAPUS_SYNC_QUOTA_LEVEL,
@@ -231,6 +235,9 @@ async function run(argv: string[]): Promise<number> {
   }
   if (command === "sync-quota") {
     return await runSyncQuotaCommand(rest, explicitConfigPathOf(argv))
+  }
+  if (command === "advise") {
+    return await runAdviseCommand(rest, explicitConfigPathOf(argv))
   }
 
   reportNote("quotapus starts the command of the command line", "quotapus.run.started", { command })

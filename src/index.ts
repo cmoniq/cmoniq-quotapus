@@ -135,6 +135,32 @@ export type { ClaudeStatusLineParseResult } from "./quota-collectors.js"
 export { handleQuotaRoute } from "./quota-routes.js"
 export type { QuotaRouteOptions } from "./quota-routes.js"
 export { CLI_QUOTA_PROVIDERS, QUOTAPUS_SYNC_QUOTA_LEVEL, runSyncQuotaCommand } from "./sync-quota-command.js"
+export {
+  ADVISE_STRATEGY,
+  HOURS_PER_DAY,
+  HOURS_PER_FIVE_HOUR_WINDOW,
+  HOURS_PER_WEEK,
+  MIN_PRESSURE_HOURS,
+  NON_CODING_POOLS,
+  adviseSubscriptions,
+  periodHoursOfWindow,
+} from "./advise.js"
+export type {
+  AdviceAnswer,
+  AdviceCandidate,
+  AdviceExclusion,
+  AdviceExclusionKind,
+  AdviceWindowSummary,
+  AdviseOptions,
+} from "./advise.js"
+export {
+  DEFAULT_COMPACT_ADVICE_LIMIT,
+  formatDurationUntil,
+  renderAdvice,
+  renderAdviceSummary,
+} from "./advise-report.js"
+export { answerAdviseRoute } from "./advise-route.js"
+export { QUOTAPUS_ADVISE_LEVEL, runAdviseCommand } from "./advise-command.js"
 export { readLimits } from "./limits.js"
 export type {
   LimitsAnswer,

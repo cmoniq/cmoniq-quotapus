@@ -21,6 +21,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
 import { withRequestContext } from "@cmoniq/cmoniq-logging"
+import { answerAdviseRoute } from "./advise-route.js"
 import { answerCompletion } from "./completion-route.js"
 import { readLimits } from "./limits.js"
 import { answerJson } from "./http-answer.js"
@@ -126,6 +127,17 @@ export class QuotapusServer {
     }
     if (request.method === "GET" && path === "/limits") {
       await this.answerLimits(response)
+      return
+    }
+    if (path === "/v1/advise") {
+      const config = this.dependencies.config()
+      await answerAdviseRoute(request, response, {
+        config: () => config,
+        subscriptionKey: this.dependencies.subscriptionKey ?? ((): undefined => undefined),
+        ...(this.dependencies.stateDir ? { stateDir: this.dependencies.stateDir } : {}),
+        ...(this.dependencies.now ? { now: this.dependencies.now } : {}),
+        ...(this.dependencies.fetchImpl ? { fetchImpl: this.dependencies.fetchImpl } : {}),
+      })
       return
     }
     if (request.method === "GET" && path === "/v1/models") {
