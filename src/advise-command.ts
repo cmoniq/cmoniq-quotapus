@@ -120,7 +120,7 @@ async function runAdviseDismissCommand(
   const target = resolveAdviseTarget(explicitConfigPath)
   if (!target) return 1
 
-  using outcome = getLogger().outcomeLine("advise-dismiss", ADVISE_FIELDS)
+  using outcome = getLogger().outcomeLine("advise_dismiss", ADVISE_FIELDS)
   const opts = parsed.value
   const reply = opts.clear
     ? await requestQuotapusJson({
