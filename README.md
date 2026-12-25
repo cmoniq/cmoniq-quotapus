@@ -70,9 +70,9 @@ WITH quotapus — one governed local gateway with live subscription room:
 quotapus runs on its own. Each tool below adds a gain when it runs next to it.
 
 <details>
-<summary><img src="./assets/companions/rizzstructions.svg" alt="" width="20" height="20" align="absmiddle" />&nbsp; <strong>+ rizzstructions</strong> — Route optional model-assisted target identification through quotapus's local gateway while keeping subscription keys isolated.</summary>
+<summary><img src="./assets/companions/rizzstructions.svg" alt="" width="20" height="20" align="absmiddle" />&nbsp; <strong>+ rizzstructions</strong> — Route model-assisted target identification through quotapus's local gateway and push dismissible in-chat subscription-switch nudges into rizzstructions.</summary>
 
-When deterministic path signals are ambiguous, rizzstructions sends target identification requests to quotapus over loopback HTTP using only allowed models from quotapus's config, and falls back to deterministic matching whenever quotapus is stopped.
+rizzstructions sends optional target identification requests to quotapus over loopback HTTP using only allowed models, while quotapus pushes ranked subscription advice and active dismissals to rizzstructions (POST /state, scope: machine, namespace: quota-advice) for low-noise in-chat switch nudges across all supported IDEs.
 
 ```bash
 npm install -g @cmoniq/cmoniq-rizzstructions
