@@ -2,6 +2,27 @@
 
 All notable changes to `@cmoniq/cmoniq-quotapus` are documented in this file.
 
+## 0.6.0 - 2026-12-26
+
+### Added
+
+- Record multi-provider quota snapshots and append-only monthly JSONL history via `PUT/GET /v1/limits/:subscription`, `GET /v1/limits/history`, and `quotapus sync-quota` (Google Antigravity `agy`, OpenAI Codex `codex`, and Claude Code `statusLine` stdin ingest).
+- Add manual-task subscription advisor (`GET /v1/advise`, `quotapus advise`, and a compact `Recommended now:` footer in `quotapus limits`) plus persistent, auto-expiring switch-nudge dismissals (`quotapus advise dismiss`) and best-effort machine-state publication to local `rizzstructions`.
+- Add turnkey workstation quota freshness: graceful CLI collector auto-detection in `quotapus sync-quota`, opt-in reversible periodic schedule installer (`quotapus sync-quota install|uninstall` for Linux/WSL `systemd --user` and macOS `launchd` plus non-destructive `--claude-statusline` wiring, cleaned up automatically on `quotapus uninstall`), and `quotapus doctor` `quota-freshness` (remote-aware) and `rizzstructions` reachability checks.
+- Add observed burn-rate and projected-waste quota history analytics (`GET /v1/limits/history?summary=1`, `quotapus limits --history --summary`) and bounded confidence-weighted pace adjustment in `quotapus advise`.
+- Add fail-closed bearer auth for non-loopback binds (`QUOTAPUS_API_TOKEN`), enriched `/limits` (`weeklyEquivalentLeft`), one-off unreserved calendar windows (`quotapus unreserved`), and multi-machine hour-truncated activity sync (`quotapus sync-activity`).
+
+### Fixed
+
+- Validate rotated provider keys during hot reloads before swapping active configuration.
+- Mark MiniMax quota windows `unknown` cleanly when limit-reached code `2056` omits window data.
+- Reject future timestamps outside the trailing 4-week window on `PUT /v1/activity/:machineId`.
+- Use underscore event naming (`advise_dismiss`) for dismissal outcome logs and align CLI flag validation and help output.
+
+### Documentation
+
+- Refresh Quickstart, Technical Reference, `llms.txt`, and bundled skills for multi-provider quota recording, `sync-quota install|uninstall`, `limits --history --summary`, `advise` / `advise dismiss`, `rizzstructions` nudges, and remote-aware `doctor` checks.
+
 ## 0.5.0 - 2026-12-24
 
 ### Added
