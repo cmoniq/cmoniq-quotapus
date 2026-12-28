@@ -25,7 +25,12 @@ import { answerAdviseDismissRoute, answerAdviseRoute } from "./advise-route.js"
 import { answerCompletion } from "./completion-route.js"
 import { readLimits } from "./limits.js"
 import { answerJson } from "./http-answer.js"
-import { DEFAULT_BIND_HOST, isAuthorizedBearer } from "./server-auth.js"
+import {
+  DEFAULT_BIND_HOST,
+  isAuthorizedBearer,
+  isLoopbackHost,
+  MIN_API_TOKEN_LENGTH,
+} from "./server-auth.js"
 import { VERSION } from "./version.js"
 import type { QuotapusConfig } from "./config.js"
 
@@ -67,8 +72,17 @@ export class QuotapusServer {
   /** What the server needs to answer a request. */
   constructor(private readonly dependencies: ServerDependencies) {}
 
-  /** Listen on `host` (defaulting to loopback 127.0.0.1) and answer the port that was taken. */
+  /**
+   * Listen on `host` (defaulting to loopback 127.0.0.1) and answer the port that was taken.
+   *
+   * The bind is refused when it would open a server that the network of the machine can
+   * reach without a token (SRQ-QTP-018): a non-loopback address needs an `apiToken` of at
+   * least `MIN_API_TOKEN_LENGTH` characters, and a token that is set must be that long on
+   * every interface. The rule is checked here and not only in the command line, so that a
+   * program that starts the server itself cannot open what the command line refuses.
+   */
   async listen(port: number, host: string = DEFAULT_BIND_HOST): Promise<number> {
+    assertBindIsAuthorized(host, this.dependencies.apiToken)
     const server = createServer((request, response) => {
       void withRequestContext(request.headers, () => this.handle(request, response))
     })
@@ -206,5 +220,38 @@ export class QuotapusServer {
   /** Answer with a body of JSON. */
   private answerJson(response: ServerResponse, status: number, body: unknown): void {
     answerJson(response, status, body)
+  }
+}
+
+/**
+ * Refuse a bind that would open a server the network of the machine can reach (SRQ-QTP-018).
+ *
+ * The rule is the one of `resolveServerBind`, applied to the token the server was given: a
+ * non-loopback address needs a token of at least `MIN_API_TOKEN_LENGTH` characters, and a
+ * token that is set must be that long on every interface. Only the length of the token
+ * reaches this function: the value of it is never held here and never part of a message.
+ */
+function assertBindIsAuthorized(host: string, apiToken: string | undefined): void {
+  const tokenLength = (apiToken ?? "").length
+  if (!isLoopbackHost(host)) {
+    if (tokenLength === 0) {
+      throw new Error(
+        `non-loopback bind host "${host}" requires an apiToken of at least ` +
+          `${MIN_API_TOKEN_LENGTH} characters; refusing to expose an unauthenticated server`,
+      )
+    }
+    if (tokenLength < MIN_API_TOKEN_LENGTH) {
+      throw new Error(
+        `the apiToken is too short (${tokenLength} characters); non-loopback bind host ` +
+          `"${host}" requires at least ${MIN_API_TOKEN_LENGTH} characters`,
+      )
+    }
+    return
+  }
+  if (tokenLength > 0 && tokenLength < MIN_API_TOKEN_LENGTH) {
+    throw new Error(
+      `the apiToken is too short (${tokenLength} characters); provide at least ` +
+        `${MIN_API_TOKEN_LENGTH} characters or unset it on loopback`,
+    )
   }
 }

@@ -4,8 +4,32 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { test } from "node:test"
 import { readCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
+import { runCli as invokeCli } from "../src/cli.js"
 import { loadQuotapusExtension } from "../src/extension.js"
 import { runCli, scratch } from "./helpers.js"
+
+/** Run `quotapus` CLI in-process while capturing stdout and stderr. */
+async function captureCli(args: readonly string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  const out: string[] = []
+  const err: string[] = []
+  const origOut = process.stdout.write
+  const origErr = process.stderr.write
+  process.stdout.write = ((chunk: string | Uint8Array) => {
+    out.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"))
+    return true
+  }) as typeof process.stdout.write
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    err.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"))
+    return true
+  }) as typeof process.stderr.write
+  try {
+    const code = await invokeCli([...args])
+    return { code, stdout: out.join(""), stderr: err.join("") }
+  } finally {
+    process.stdout.write = origOut
+    process.stderr.write = origErr
+  }
+}
 
 /**
  * The levels of the command line of quotapus — the tests of the rows SRQ-HRN-093 and
@@ -40,7 +64,7 @@ const LEVELS: readonly (readonly string[])[] = [
 test("TST-HRN-093: every level of the command line prints its own usage and does nothing else", async () => {
   for (const level of LEVELS) {
     for (const option of ["--help", "-h"]) {
-      const answer = await runCli([...level, option])
+      const answer = await captureCli([...level, option])
       const name = level.length > 0 ? `quotapus ${level.join(" ")}` : "quotapus"
       if (answer.code !== 0) {
         throw new Error(`${name} ${option} answered with the code ${answer.code}: ${answer.stderr}`)
@@ -59,7 +83,7 @@ test("TST-HRN-093: every level of the command line prints its own usage and does
 })
 
 test("TST-HRN-094: an unknown command is refused, named, and answered with the words of the level", async () => {
-  const answer = await runCli(["bogus"])
+  const answer = await captureCli(["bogus"])
   if (answer.code !== 2) {
     throw new Error(`the unknown command answered with the code ${answer.code}: ${answer.stderr}`)
   }
@@ -87,7 +111,7 @@ test("TST-HRN-094: an unknown command is refused, named, and answered with the w
 })
 
 test("TST-HRN-094: an unknown flag is refused, named, and answered with the flags of the level", async () => {
-  const atRoot = await runCli(["--bogus"])
+  const atRoot = await captureCli(["--bogus"])
   if (atRoot.code !== 2) {
     throw new Error(`the unknown flag answered with the code ${atRoot.code}: ${atRoot.stderr}`)
   }
@@ -95,7 +119,7 @@ test("TST-HRN-094: an unknown flag is refused, named, and answered with the flag
     throw new Error(`the unknown flag was not named: ${atRoot.stderr}`)
   }
 
-  const atLimits = await runCli(["limits", "--bogus"])
+  const atLimits = await captureCli(["limits", "--bogus"])
   if (atLimits.code !== 2) {
     throw new Error(`the unknown flag answered with the code ${atLimits.code}: ${atLimits.stderr}`)
   }
@@ -126,7 +150,7 @@ test("quotapus version and --version report the version from package.json", asyn
   assert.equal(byCommand.code, 0)
   assert.equal(byCommand.stdout.trim(), expected)
 
-  const byFlag = await runCli(["--version"])
+  const byFlag = await captureCli(["--version"])
   assert.equal(byFlag.code, 0)
   assert.equal(byFlag.stdout.trim(), expected)
 })
@@ -137,7 +161,7 @@ test("loadQuotapusExtension returns undefined when disabled or missing", async (
 })
 
 test("quotapus uninstall refuses unknown flags even after boolean flags", async () => {
-  const answer = await runCli(["uninstall", "--purge", "--bogus"])
+  const answer = await captureCli(["uninstall", "--purge", "--bogus"])
   assert.equal(answer.code, 2)
   assert.match(answer.stderr, /^REFUSED:/)
   assert.match(answer.stderr, /unknown flag: --bogus/)

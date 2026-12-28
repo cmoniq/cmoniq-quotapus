@@ -27,7 +27,7 @@ import {
 } from "../src/rizzstructions-publish.js"
 import { createScheduleRouteHandler } from "../src/schedule-routes.js"
 import { QuotapusServer } from "../src/server.js"
-import { buildConfigFor, KEY, runCli } from "./helpers.js"
+import { buildConfigFor, KEY, runCli, waitFor } from "./helpers.js"
 import { StandInProvider } from "./stand-in-minimax.js"
 
 const BASE_NOW = new Date("2026-12-25T16:00:00.000Z")
@@ -224,6 +224,130 @@ describe("quotapus -> rizzstructions machine-state push and CLI dismiss (SRQ-QTP
       assert.equal(poolWithoutSub.code, 2)
       assert.match(poolWithoutSub.stderr, /^REFUSED:/)
     } finally {
+      await server.close()
+      await mockRizz.close()
+      await standIn.stop()
+    }
+  })
+
+  it("publishes default unfiltered advice to rizzstructions and skips filtered --subscription and --all-pools views", async () => {
+    const standIn = new StandInProvider()
+    const address = await standIn.start()
+    const mockRizz = await startMockRizzstructions()
+    const stateDir = mkdtempSync(join(tmpdir(), "quotapus-advise-scope-"))
+    const bearerFixture = ["advise", "scope", "fixture", "0123456789"].join("-")
+    const now = new Date()
+    const config = buildConfigFor(address)
+    const server = new QuotapusServer({
+      config: () => config,
+      providerKey: () => KEY,
+      subscriptionKey: () => KEY,
+      apiToken: bearerFixture,
+      stateDir: () => stateDir,
+      now: () => now,
+      extraRoute: createScheduleRouteHandler({
+        stateDir: () => stateDir,
+        onScheduleChange: () => {},
+        now: () => now,
+      }),
+    })
+    const port = await server.listen(0)
+
+    const previousServiceUrl = process.env.RIZZSTRUCTIONS_SERVICE_URL
+    delete process.env.RIZZSTRUCTIONS_SERVICE_URL
+
+    try {
+      const cliEnv = {
+        QUOTAPUS_REMOTE_URL: `http://127.0.0.1:${port}`,
+        QUOTAPUS_API_TOKEN: bearerFixture,
+        RIZZSTRUCTIONS_SERVICE_URL: mockRizz.url,
+      }
+
+      // 1. Default unfiltered CLI `quotapus advise` publishes machine-wide advice.
+      const defaultCli = await runCli(["advise", "--json"], cliEnv)
+      assert.equal(defaultCli.code, 0, defaultCli.stderr)
+      assert.equal(mockRizz.publications.length, 1, "unfiltered quotapus advise must publish once")
+      const defaultPub = mockRizz.publications[0]!.value as {
+        subscriptionFilter?: string
+        includeAllPools?: boolean
+      }
+      assert.equal(defaultPub.subscriptionFilter, undefined)
+      assert.equal(defaultPub.includeAllPools, false)
+
+      // 2. Filtered CLI `--subscription <id>` succeeds without overwriting machine-wide advice.
+      const subCli = await runCli(["advise", "--subscription", "minimax", "--json"], cliEnv)
+      assert.equal(subCli.code, 0, subCli.stderr)
+      const subBody = JSON.parse(subCli.stdout) as { subscriptionFilter?: string }
+      assert.equal(subBody.subscriptionFilter, "minimax")
+      assert.equal(mockRizz.publications.length, 1, "--subscription must not publish to rizzstructions")
+
+      // 3. Expanded CLI `--all-pools` succeeds without overwriting machine-wide advice.
+      const allPoolsCli = await runCli(["advise", "--all-pools", "--json"], cliEnv)
+      assert.equal(allPoolsCli.code, 0, allPoolsCli.stderr)
+      const allPoolsBody = JSON.parse(allPoolsCli.stdout) as { includeAllPools?: boolean }
+      assert.equal(allPoolsBody.includeAllPools, true)
+      assert.equal(mockRizz.publications.length, 1, "--all-pools must not publish to rizzstructions")
+
+      // 4. Combined `--subscription` + `--all-pools` also skips publication.
+      const combinedCli = await runCli(
+        ["advise", "--subscription", "minimax", "--all-pools", "--json"],
+        cliEnv,
+      )
+      assert.equal(combinedCli.code, 0, combinedCli.stderr)
+      assert.equal(
+        mockRizz.publications.length,
+        1,
+        "--subscription + --all-pools must not publish to rizzstructions",
+      )
+
+      // 5. HTTP route `/v1/advise` enforces the same unfiltered-only publication scope.
+      process.env.RIZZSTRUCTIONS_SERVICE_URL = mockRizz.url
+      const authHeaders = { authorization: `Bearer ${bearerFixture}` }
+
+      const httpSub = await fetch(`http://127.0.0.1:${port}/v1/advise?subscription=minimax`, {
+        headers: authHeaders,
+      })
+      assert.equal(httpSub.status, 200)
+
+      const httpAllPools = await fetch(`http://127.0.0.1:${port}/v1/advise?allPools=1`, {
+        headers: authHeaders,
+      })
+      assert.equal(httpAllPools.status, 200)
+
+      const httpCombined = await fetch(
+        `http://127.0.0.1:${port}/v1/advise?subscription=minimax&allPools=1`,
+        { headers: authHeaders },
+      )
+      assert.equal(httpCombined.status, 200)
+
+      // Trigger one unfiltered HTTP request afterwards so any fire-and-forget filtered pushes
+      // would have landed before this unfiltered publication arrives.
+      const httpDefault = await fetch(`http://127.0.0.1:${port}/v1/advise`, {
+        headers: authHeaders,
+      })
+      assert.equal(httpDefault.status, 200)
+      assert.equal(
+        await waitFor(() => mockRizz.publications.length >= 2),
+        true,
+        "unfiltered GET /v1/advise must publish to rizzstructions",
+      )
+      assert.equal(
+        mockRizz.publications.length,
+        2,
+        "filtered/allPools HTTP requests must not publish to rizzstructions",
+      )
+      const secondPub = mockRizz.publications[1]!.value as {
+        subscriptionFilter?: string
+        includeAllPools?: boolean
+      }
+      assert.equal(secondPub.subscriptionFilter, undefined)
+      assert.equal(secondPub.includeAllPools, false)
+    } finally {
+      if (previousServiceUrl === undefined) {
+        delete process.env.RIZZSTRUCTIONS_SERVICE_URL
+      } else {
+        process.env.RIZZSTRUCTIONS_SERVICE_URL = previousServiceUrl
+      }
       await server.close()
       await mockRizz.close()
       await standIn.stop()

@@ -11,7 +11,7 @@ import { asOneLine } from "./cli-refusals.js"
 import { printResult, reportError, reportNote } from "./output.js"
 import { QUOTAPUS_TOOL, unregisterQuotapus } from "./registry.js"
 import { removeQuotapusSkills } from "./skills.js"
-import { uninstallSyncQuotaSchedule } from "./sync-quota-install.js"
+import { uninstallSyncQuotaSchedule, type ScheduleCommandRunner } from "./sync-quota-install.js"
 import {
   clearQuotapusInstallIdIfLastPurged,
   maybeDispatchQuotapusUninstallPulse,
@@ -25,6 +25,8 @@ export interface UninstallOptions {
   readonly purge?: boolean
   /** Environment used to locate `cmoniq-tools.json`. */
   readonly env?: NodeJS.ProcessEnv
+  /** Optional schedule command runner override for testing without invoking host systemctl/launchctl. */
+  readonly runCmd?: ScheduleCommandRunner
 }
 
 /** Structured outcome of `quotapus uninstall`. */
@@ -49,7 +51,11 @@ export function runUninstall(options: UninstallOptions): UninstallResult {
   const env = options.env ?? process.env
   const registryPath = cmoniqToolsPath(env)
   const skillsRemoved = removeQuotapusSkills({ env }).removed
-  const syncCleanup = uninstallSyncQuotaSchedule({ includeClaudeStatusLine: true, env })
+  const syncCleanup = uninstallSyncQuotaSchedule({
+    includeClaudeStatusLine: true,
+    env,
+    ...(options.runCmd ? { runCmd: options.runCmd } : {}),
+  })
   const registryRemoved = unregisterQuotapus(env)
   const kept: string[] = []
   const purged: string[] = []

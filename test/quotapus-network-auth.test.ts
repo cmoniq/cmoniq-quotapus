@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it } from "node:test"
@@ -16,6 +16,7 @@ import {
   parseConfig,
   parseMachineActivitySnapshot,
   readGlobalSubscriptionActivity,
+  resolveRemoteTarget,
   resolveServerBind,
 } from "../src/index.js"
 import { buildConfigFor, KEY } from "./helpers.js"
@@ -191,6 +192,22 @@ describe("SRQ-QTP-018: network binding, fail-closed bearer auth, and enriched /l
         const parsedCli = JSON.parse(cliLimits.stdout) as { fitSafetyFactor: number }
         assert.equal(parsedCli.fitSafetyFactor, 1.05)
 
+        // Remote CLI `quotapus limits --json` also discovers remote URL + token from $XDG_CONFIG_HOME/quotapus/remote.env
+        const xdgDir = join(stateDir, "xdg-remote-env")
+        mkdirSync(join(xdgDir, "quotapus"), { recursive: true })
+        writeFileSync(
+          join(xdgDir, "quotapus", "remote.env"),
+          `# workstation remote gateway\nexport QUOTAPUS_REMOTE_URL="${baseUrl}/"\nQUOTAPUS_API_TOKEN='${TEST_TOKEN}'\n`,
+          "utf8",
+        )
+        const cliViaRemoteEnv = await runCliWithEnv(["limits", "--json"], {
+          XDG_CONFIG_HOME: xdgDir,
+          QUOTAPUS_CONFIG: join(stateDir, "does-not-exist.json"),
+        })
+        assert.equal(cliViaRemoteEnv.status, 0, cliViaRemoteEnv.stderr)
+        const parsedViaRemoteEnv = JSON.parse(cliViaRemoteEnv.stdout) as { fitSafetyFactor: number }
+        assert.equal(parsedViaRemoteEnv.fitSafetyFactor, 1.05)
+
         // Remote CLI `quotapus unreserved add / list / remove` triggers schedule change notifications
         const startIso = new Date(Date.now() + 60_000).toISOString()
         const endIso = new Date(Date.now() + 7_200_000).toISOString()
@@ -337,6 +354,78 @@ describe("SRQ-QTP-018: network binding, fail-closed bearer auth, and enriched /l
     } finally {
       await provider.stop()
       rmSync(stateDir, { recursive: true, force: true })
+    }
+  })
+
+  it("resolves optional remote.env fallback cleanly without leaking tokens or host files", () => {
+    const root = mkdtempSync(join(tmpdir(), "quotapus-remote-env-"))
+    try {
+      const xdgConfig = join(root, "xdg")
+      const quotapusDir = join(xdgConfig, "quotapus")
+      mkdirSync(quotapusDir, { recursive: true })
+      const localConfigPath = join(quotapusDir, "config.json")
+      writeFileSync(
+        localConfigPath,
+        JSON.stringify({
+          port: 9123,
+          upstream: { baseUrl: "https://api.minimax.io/v1", provider: "minimax", timeoutSeconds: 60 },
+          allowedModels: ["minimax-m3.1-flash"],
+          subscriptionKeys: { minimax: "env://MINIMAX_API_KEY" },
+        }),
+        "utf8",
+      )
+      const remoteEnvPath = join(quotapusDir, "remote.env")
+      writeFileSync(
+        remoteEnvPath,
+        [
+          "# board gateway",
+          'QUOTAPUS_REMOTE_URL="http://192.0.2.50:8791///"',
+          `QUOTAPUS_API_TOKEN=${TEST_TOKEN} # trailing comment`,
+        ].join("\n") + "\n",
+        "utf8",
+      )
+
+      // 1. Default resolution reads remote.env when QUOTAPUS_REMOTE_URL env var is absent.
+      const fromFile = resolveRemoteTarget({ env: { XDG_CONFIG_HOME: xdgConfig } })
+      assert.deepEqual(fromFile, {
+        ok: true,
+        baseUrl: "http://192.0.2.50:8791",
+        apiToken: TEST_TOKEN,
+      })
+
+      // 2. Explicit env QUOTAPUS_REMOTE_URL overrides remote.env without leaking remote.env's token.
+      const explicitEnv = resolveRemoteTarget({
+        env: { XDG_CONFIG_HOME: xdgConfig, QUOTAPUS_REMOTE_URL: "http://127.0.0.1:9999/" },
+      })
+      assert.deepEqual(explicitEnv, { ok: true, baseUrl: "http://127.0.0.1:9999" })
+
+      // 3. Explicit empty QUOTAPUS_REMOTE_URL="" opts out of remote.env and uses local config.json.
+      const optOut = resolveRemoteTarget({
+        env: { XDG_CONFIG_HOME: xdgConfig, QUOTAPUS_REMOTE_URL: "" },
+      })
+      assert.deepEqual(optOut, { ok: true, baseUrl: "http://127.0.0.1:9123" })
+
+      // 4. Explicit --config bypasses remote.env and never attaches remote.env's token.
+      const explicitCfg = resolveRemoteTarget({
+        explicitConfigPath: localConfigPath,
+        env: { XDG_CONFIG_HOME: xdgConfig },
+      })
+      assert.deepEqual(explicitCfg, { ok: true, baseUrl: "http://127.0.0.1:9123" })
+
+      // 5. Invalid URL in remote.env fails loudly without leaking token value.
+      writeFileSync(
+        remoteEnvPath,
+        `QUOTAPUS_REMOTE_URL=ftp://invalid.example\nQUOTAPUS_API_TOKEN=${TEST_TOKEN}\n`,
+        "utf8",
+      )
+      const invalidFile = resolveRemoteTarget({ env: { XDG_CONFIG_HOME: xdgConfig } })
+      assert.equal(invalidFile.ok, false)
+      if (!invalidFile.ok) {
+        assert.match(invalidFile.reason, /remote\.env/)
+        assert.doesNotMatch(invalidFile.reason, new RegExp(TEST_TOKEN))
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
     }
   })
 })

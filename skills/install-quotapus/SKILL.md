@@ -18,7 +18,7 @@ Use this skill when installing, initializing, diagnosing, updating, or removing 
 
 ## 1. Install
 
-Requires **Node.js >= 22**.
+Requires **Node.js >= 22.19**.
 
 ```bash
 node --version

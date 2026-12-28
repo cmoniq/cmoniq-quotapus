@@ -12,7 +12,7 @@ verified: 2026-12-08
 >
 > **Required by:** [PRQ-QTP-002](../intent/PRQ-QTP-002-model-usage-follows-the-room-left-in-the-subscriptions.md)
 >
-> **Realised by:** `quotapus-pro/src/room-planner.ts`, `quotapus-pro/src/room-reading.ts`, `quotapus-pro/src/batch-placement.ts`, `quotapus-pro/src/developer-activity.ts`, `quotapus-pro/src/rattorney-cli.ts`, `src/cli.ts`
+> **Realised by:** `src/extension.ts`, `src/schedule-routes.ts`, `src/unreserved-store.ts`, `src/activity-store.ts`, `src/task-selector.ts`, `src/config.ts`, `src/cli.ts` (Pro automated batch room planning engine is specified in `quotapus-pro` under `UC-QPP-001` and `UC-QPP-002`)
 
 
 ## Story

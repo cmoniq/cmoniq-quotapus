@@ -18,11 +18,6 @@
         "priority": "normal",
         "triggers": [
           {
-            "tools": [
-              "quotapus"
-            ]
-          },
-          {
             "promptMatches": "\\bquotapus\\b|subscription\\s+room|allowedModels|token_plan/remains"
           }
         ],
@@ -86,13 +81,14 @@
           }
         ],
         "forms": {
-          "brief": "Install and verify @cmoniq/cmoniq-quotapus with --json lifecycle commands: verify Node >= 22, preview init, run quotapus init --yes --json, verify with quotapus doctor --json and quotapus check, update via quotapus update --json, and remove cleanly with quotapus uninstall [--purge] --json.",
+          "brief": "Install and verify @cmoniq/cmoniq-quotapus with --json lifecycle commands: verify Node >= 22.19, preview init, run quotapus init --yes --json, verify with quotapus doctor --json and quotapus check, update via quotapus update --json, and remove cleanly with quotapus uninstall [--purge] --json.",
           "nudge": "Use quotapus init --yes --json, doctor --json, update --json, and uninstall [--purge] --json."
         }
       },
       "sections": [
         {
           "id": "bootstrap",
+          "heading": "Bootstrap",
           "slices": [
             {
               "file": "slices/install.md"
@@ -100,6 +96,34 @@
           ]
         }
       ]
+    }
+  ],
+  "conditionalInstructions": [
+    {
+      "id": "quotapus-before-mutating-commands",
+      "label": "Verify scope before mutating quotapus config, unreserved list, or quota sync",
+      "purpose": "Guards stateful quotapus mutations (unreserved add/remove, sync-quota install, init --yes, uninstall) with a quick check on scope and loopback safety.",
+      "on": [
+        "tool.before"
+      ],
+      "priority": "high",
+      "trigger": {
+        "when": {
+          "commandMatches": "\\bquotapus\\s+(?:unreserved\\s+(?:add|remove)|sync-quota\\s+install|init\\b[^\\n]*--yes|uninstall\\b)"
+        },
+        "followUpAction": "Preview the change first, keep bindHost loopback-only unless remote token auth is explicitly configured, and run quotapus check after mutating config."
+      },
+      "until": "step-end",
+      "forms": {
+        "fullFile": "files/before-mutating-commands.md",
+        "brief": "Before mutating quotapus (unreserved add/remove, sync-quota install, init --yes, uninstall): preview first, preserve loopback/auth boundaries, omit --purge unless requested, and verify with quotapus check.",
+        "nudge": "Preview quotapus mutations first, avoid --purge unless requested, and run quotapus check afterward."
+      },
+      "standaloneFallback": {
+        "skill": "use-quotapus",
+        "section": "lifecycle-commands",
+        "callout": "warning"
+      }
     }
   ]
 }

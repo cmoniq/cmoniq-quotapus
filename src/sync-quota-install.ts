@@ -6,9 +6,8 @@
  * overwriting pre-existing user settings.
  */
 
-import { spawnSync } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
+import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { writeJsonConfigAtomic } from "@cmoniq/cmoniq-config"
 import {
@@ -18,11 +17,14 @@ import {
   MIN_SYNC_INTERVAL_MINUTES,
   QUOTAPUS_CLAUDE_STATUSLINE_COMMAND,
   SYSTEMD_SYNC_UNIT_NAME,
+  SYSTEMD_TIMER_ON_ACTIVE_MINUTES,
+  SYSTEMD_TIMER_ON_BOOT_MINUTES,
   claudeSettingsPath,
   defaultRemoteEnvPath,
   detectConfiguredRemoteUrl,
   detectQuotaCollectorBinaries,
   inspectSyncQuotaSetup,
+  inspectSystemdSyncTimer,
   isExecutableAvailable,
   launchdSyncPlistPath,
   readClaudeStatusLineState,
@@ -30,10 +32,14 @@ import {
   renderSystemdSyncService,
   renderSystemdSyncTimer,
   resolveUserHome,
+  runScheduleCommand,
   systemdSyncPaths,
   type ConfiguredRemoteGateway,
   type DetectedCollectorBinary,
+  type ScheduleCommandResult,
+  type ScheduleCommandRunner,
   type SyncQuotaSetupInspection,
+  type SystemdTimerState,
 } from "./sync-quota-schedule.js"
 
 export {
@@ -43,24 +49,29 @@ export {
   MIN_SYNC_INTERVAL_MINUTES,
   QUOTAPUS_CLAUDE_STATUSLINE_COMMAND,
   SYSTEMD_SYNC_UNIT_NAME,
+  SYSTEMD_TIMER_ON_ACTIVE_MINUTES,
+  SYSTEMD_TIMER_ON_BOOT_MINUTES,
   claudeSettingsPath,
   defaultRemoteEnvPath,
   detectConfiguredRemoteUrl,
   detectQuotaCollectorBinaries,
   inspectSyncQuotaSetup,
+  inspectSystemdSyncTimer,
   isExecutableAvailable,
   readClaudeStatusLineState,
   renderLaunchdSyncPlist,
   renderSystemdSyncService,
   renderSystemdSyncTimer,
+  runScheduleCommand,
 }
-export type { ConfiguredRemoteGateway, DetectedCollectorBinary, SyncQuotaSetupInspection }
-
-/** Injectable command runner for unit-testing `systemctl` / `launchctl` without touching the host. */
-export type ScheduleCommandRunner = (
-  command: string,
-  args: readonly string[],
-) => { readonly status: number | null; readonly stderr: string }
+export type {
+  ConfiguredRemoteGateway,
+  DetectedCollectorBinary,
+  ScheduleCommandResult,
+  ScheduleCommandRunner,
+  SyncQuotaSetupInspection,
+  SystemdTimerState,
+}
 
 /** Inputs for `installSyncQuotaSchedule`. */
 export interface InstallSyncQuotaOptions {
@@ -102,14 +113,6 @@ export interface SyncQuotaUninstallResult {
   readonly filesRemoved: readonly string[]
   readonly claudeStatusLineRemoved: boolean
   readonly claudeStatusLinePreserved: boolean
-}
-
-function defaultRunCmd(
-  command: string,
-  args: readonly string[],
-): { readonly status: number | null; readonly stderr: string } {
-  const res = spawnSync(command, args, { encoding: "utf8" })
-  return { status: res.status, stderr: (res.stderr ?? "").trim() }
 }
 
 function wireClaudeStatusLine(
@@ -237,7 +240,8 @@ export function installSyncQuotaSchedule(
   const entryPath = options.entryPath ?? resolve(dirname(fileURLToPath(import.meta.url)), "cli.js")
   const home = resolveUserHome(env)
   const servicePath = env.PATH?.trim() || `${home}/.local/bin:/usr/local/bin:/usr/bin:/bin`
-  const runCmd = options.runCmd ?? defaultRunCmd
+  const runCmd: ScheduleCommandRunner =
+    options.runCmd ?? ((command, args) => runScheduleCommand(command, args, env))
 
   const filesWritten: string[] = []
   let activated = false
@@ -264,9 +268,13 @@ export function installSyncQuotaSchedule(
       reload.status === 0
         ? runCmd("systemctl", ["--user", "enable", "--now", `${SYSTEMD_SYNC_UNIT_NAME}.timer`])
         : reload
-    activated = enable.status === 0
+    const restart =
+      enable.status === 0
+        ? runCmd("systemctl", ["--user", "restart", `${SYSTEMD_SYNC_UNIT_NAME}.timer`])
+        : enable
+    activated = restart.status === 0
     if (!activated) {
-      activationNote = `units written, but systemctl --user could not activate them (${enable.stderr || "unavailable"}); run: systemctl --user daemon-reload && systemctl --user enable --now ${SYSTEMD_SYNC_UNIT_NAME}.timer`
+      activationNote = `units written, but systemctl --user could not activate them (${restart.stderr || "unavailable"}); run: systemctl --user daemon-reload && systemctl --user enable --now ${SYSTEMD_SYNC_UNIT_NAME}.timer && systemctl --user restart ${SYSTEMD_SYNC_UNIT_NAME}.timer`
     }
   } else {
     const plist = launchdSyncPlistPath(env)
@@ -332,7 +340,8 @@ export function uninstallSyncQuotaSchedule(options: {
 } = {}): SyncQuotaUninstallResult {
   const env = options.env ?? process.env
   const platform = options.platform ?? process.platform
-  const runCmd = options.runCmd ?? defaultRunCmd
+  const runCmd: ScheduleCommandRunner =
+    options.runCmd ?? ((command, args) => runScheduleCommand(command, args, env))
   const filesRemoved: string[] = []
 
   if (platform === "linux") {

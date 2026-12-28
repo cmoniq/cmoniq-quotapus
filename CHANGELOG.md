@@ -2,6 +2,27 @@
 
 All notable changes to `@cmoniq/cmoniq-quotapus` are documented in this file.
 
+## 0.7.0 - 2026-12-28
+
+### Added
+
+- Refuse unauthenticated non-loopback server binds unless an API token is configured, logging only token length on refusal.
+- Resolve optional `@cmoniq-pro/quotapus-pro` extensions by probing the scoped package first with `cmoniq-tools.json` and XDG data directory fallback.
+
+### Changed
+
+- Require `@cmoniq/cmoniq-rizzler` `^0.5.0`.
+
+### Fixed
+
+- Enforce strict validation on `limits` response and snapshot fields.
+- Load `remote.env` fallback configuration in CLI targets, isolate `systemctl` calls during `quotapus uninstall`, add `OnActiveSec` to the sync timer unit, and detect inactive or elapsed sync timers in `quotapus doctor`.
+- Emit periodic 20-second progress notices during silent upstream provider calls.
+
+### Documentation
+
+- Document `@cmoniq-pro/quotapus-pro` extension resolution, `remote.env` fallback and active sync-timer checks, unauthenticated non-loopback bind refusal, and the Node.js `22.19` requirement.
+
 ## 0.6.0 - 2026-12-26
 
 ### Added

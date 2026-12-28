@@ -1,21 +1,91 @@
 /**
  * Remote HTTP target resolution and authenticated JSON client for quotapus CLI commands
- * (`limits`, `unreserved`, `sync-activity`) (SRQ-QTP-018, SRQ-QTP-019, SRQ-QTP-020).
+ * (`limits`, `advise`, `unreserved`, `sync-activity`, `sync-quota`) (SRQ-QTP-018, SRQ-QTP-019, SRQ-QTP-020).
  *
- * Precedence for base URL: `QUOTAPUS_REMOTE_URL` env var > `http://127.0.0.1:<port>`.
- * When `QUOTAPUS_API_TOKEN` is set, every request attaches the HTTP authorization header.
+ * Precedence for base URL (when `--config` is not passed):
+ * `QUOTAPUS_REMOTE_URL` env var (empty string explicitly opts out) >
+ * `$XDG_CONFIG_HOME/quotapus/remote.env` (`~/.config/quotapus/remote.env`) >
+ * local `http://127.0.0.1:<port>` from `config.json`.
+ * When `QUOTAPUS_API_TOKEN` is set (in env or, for a `remote.env` URL, in `remote.env`),
+ * every request attaches the HTTP `Authorization: Bearer` header.
  */
 
+import { existsSync, readFileSync } from "node:fs"
+import { join } from "node:path"
 import { loadConfig } from "./config.js"
 import { defaultQuotapusConfigPath } from "./lifecycle-commands.js"
 
 /** Default HTTP timeout for management/limits CLI requests in milliseconds. */
 export const REMOTE_REQUEST_TIMEOUT_MS = 10_000
 
+/** Optional environment file holding workstation remote gateway coordinates (`QUOTAPUS_REMOTE_URL`, `QUOTAPUS_API_TOKEN`). */
+export const REMOTE_ENV_FILENAME = "remote.env"
+
+/** Parsed entries read from an optional `remote.env` file. */
+export interface RemoteEnvConfig {
+  readonly path: string
+  readonly remoteUrl?: string
+  readonly apiToken?: string
+}
+
 /** Resolved HTTP target for quotapus CLI calls. */
 export type RemoteTargetResult =
   | { readonly ok: true; readonly baseUrl: string; readonly apiToken?: string }
   | { readonly ok: false; readonly reason: string; readonly configPath?: string }
+
+function unquoteEnvValue(raw: string): string {
+  const trimmed = raw.trim()
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
+  ) {
+    return trimmed.slice(1, -1).trim()
+  }
+  const commentIdx = trimmed.search(/[\t ]#/)
+  return (commentIdx === -1 ? trimmed : trimmed.slice(0, commentIdx)).trim()
+}
+
+function resolveRemoteEnvPathIfConfigured(env: NodeJS.ProcessEnv): string | undefined {
+  const xdgConfig = env.XDG_CONFIG_HOME?.trim()
+  if (xdgConfig) return join(xdgConfig, "quotapus", REMOTE_ENV_FILENAME)
+  const home = env.HOME?.trim()
+  if (home) return join(home, ".config", "quotapus", REMOTE_ENV_FILENAME)
+  return undefined
+}
+
+/**
+ * Read optional `QUOTAPUS_REMOTE_URL` and `QUOTAPUS_API_TOKEN` entries from
+ * `$XDG_CONFIG_HOME/quotapus/remote.env` (or `$HOME/.config/quotapus/remote.env`).
+ *
+ * Returns `undefined` when neither `XDG_CONFIG_HOME` nor `HOME` is set in `env`, when the file
+ * does not exist, or when it cannot be read.
+ */
+export function readRemoteEnvConfig(env: NodeJS.ProcessEnv = process.env): RemoteEnvConfig | undefined {
+  const filePath = resolveRemoteEnvPathIfConfigured(env)
+  if (!filePath || !existsSync(filePath)) return undefined
+  try {
+    const lines = readFileSync(filePath, "utf8").split(/\r?\n/)
+    let remoteUrl: string | undefined
+    let apiToken: string | undefined
+    for (const line of lines) {
+      const match = /^\s*(?:export\s+)?(QUOTAPUS_REMOTE_URL|QUOTAPUS_API_TOKEN)\s*=\s*(.*)$/.exec(line)
+      if (!match?.[1]) continue
+      const value = unquoteEnvValue(match[2] ?? "")
+      if (match[1] === "QUOTAPUS_REMOTE_URL") {
+        remoteUrl = value.length > 0 ? value : undefined
+      } else {
+        apiToken = value.length > 0 ? value : undefined
+      }
+    }
+    return {
+      path: filePath,
+      ...(remoteUrl ? { remoteUrl } : {}),
+      ...(apiToken ? { apiToken } : {}),
+    }
+  } catch {
+    return undefined
+  }
+}
 
 /** Resolve the target base URL and optional bearer token for CLI requests. */
 export function resolveRemoteTarget(options: {
@@ -24,19 +94,43 @@ export function resolveRemoteTarget(options: {
 }): RemoteTargetResult {
   const env = options.env ?? process.env
   const apiToken = env.QUOTAPUS_API_TOKEN?.trim() || undefined
+  const hasEnvRemoteUrl =
+    Object.prototype.hasOwnProperty.call(env, "QUOTAPUS_REMOTE_URL") &&
+    env.QUOTAPUS_REMOTE_URL !== undefined
   const remoteUrl = env.QUOTAPUS_REMOTE_URL?.trim()
 
-  if (remoteUrl && !options.explicitConfigPath) {
-    if (!/^https?:\/\/[^\s]+$/.test(remoteUrl)) {
-      return {
-        ok: false,
-        reason: `QUOTAPUS_REMOTE_URL must be an http(s) URL, got ${JSON.stringify(remoteUrl)}`,
+  if (!options.explicitConfigPath) {
+    if (hasEnvRemoteUrl) {
+      if (remoteUrl) {
+        if (!/^https?:\/\/[^\s]+$/.test(remoteUrl)) {
+          return {
+            ok: false,
+            reason: `QUOTAPUS_REMOTE_URL must be an http(s) URL, got ${JSON.stringify(remoteUrl)}`,
+          }
+        }
+        return {
+          ok: true,
+          baseUrl: remoteUrl.replace(/\/+$/, ""),
+          ...(apiToken ? { apiToken } : {}),
+        }
       }
-    }
-    return {
-      ok: true,
-      baseUrl: remoteUrl.replace(/\/+$/, ""),
-      ...(apiToken ? { apiToken } : {}),
+      // Explicit empty QUOTAPUS_REMOTE_URL="" opts out of remote.env and uses local config.
+    } else {
+      const fromFile = readRemoteEnvConfig(env)
+      if (fromFile?.remoteUrl) {
+        if (!/^https?:\/\/[^\s]+$/.test(fromFile.remoteUrl)) {
+          return {
+            ok: false,
+            reason: `QUOTAPUS_REMOTE_URL in ${fromFile.path} must be an http(s) URL, got ${JSON.stringify(fromFile.remoteUrl)}`,
+          }
+        }
+        const effectiveToken = apiToken ?? fromFile.apiToken
+        return {
+          ok: true,
+          baseUrl: fromFile.remoteUrl.replace(/\/+$/, ""),
+          ...(effectiveToken ? { apiToken: effectiveToken } : {}),
+        }
+      }
     }
   }
 

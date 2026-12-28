@@ -8,22 +8,31 @@
  * The provider of MiniMax reports a reached limit with the code 2056, and it may come as
  * an HTTP 429 or inside an HTTP 200. Both are the same error for the callers.
  *
- * The call to the provider asks for a stream: the provider closes a call that waits for
- * the whole answer after 60 seconds, and a stream keeps the connection alive while the
- * model writes. The answer that the tool gets is the same either way - the chunks of the
- * stream are put back into one answer of the OpenAI protocol.
+ * A connection without any data was cut after 60 seconds. The call to the provider
+ * therefore asks for a stream, which keeps data flowing while the model writes, and shows
+ * signs of life while the model is silent. The answer that the tool gets is the same either
+ * way - the chunks of the stream are put back into one answer of the OpenAI protocol.
  *
  * The answer itself is read in `upstream-answer.ts`, the failures in
  * `upstream-failure.ts` and the fields of the body of the provider in
  * `upstream-fields.ts`.
  */
 
+import { Agent, fetch as undiciFetch } from "undici"
 import { outgoingHeaders } from "@cmoniq/cmoniq-logging"
 import { hasAnswer, readAnswer, readUsage } from "./upstream-answer.js"
 import { carriesLimitCode, failureOfStatus, findResetAt, unreachableMessage, withProviderReason } from "./upstream-failure.js"
 import { parseBody } from "./upstream-fields.js"
 import { getLogger } from "./logger.js"
 import { reportNote } from "./output.js"
+
+/**
+ * How often quotapus shows that a silent connection to the provider is still in use.
+ *
+ * Some networks, a router with a VPN for example, cut a connection after 60 silent seconds.
+ * HTTP/2 has such a sign of life; a provider that only speaks HTTP/1.1 gets none.
+ */
+const SIGN_OF_LIFE_MS = 20_000
 
 /** The kinds of failure that a call to the provider can end with. */
 export type UpstreamErrorKind =
@@ -61,6 +70,16 @@ export interface UpstreamCall {
 }
 
 /**
+ * Open the connection of one call to the provider.
+ *
+ * The fetch of node has no setting for the signs of life, so quotapus brings the fetch of
+ * undici. The tests add `options` of their own.
+ */
+export function openProviderConnection(options: Agent.Options = {}): Agent {
+  return new Agent({ h2Options: { pingInterval: SIGN_OF_LIFE_MS }, ...options })
+}
+
+/**
  * Make the call and tell what it ended with.
  *
  * The key of the subscription goes into the header of the call and into nothing else: it is
@@ -74,7 +93,13 @@ export interface UpstreamCall {
  * ends with `upstream_unreachable`, and the message names the limit.
  */
 export async function callProvider(call: UpstreamCall): Promise<UpstreamResult> {
-  const fetchImpl = call.fetchImpl ?? fetch
+  // NOTE: The types of the fetch of undici and of the fetch of node are two different types of
+  // the same thing, so the call names the type of the fetch of node and the dispatcher on top.
+  const send = (call.fetchImpl ?? undiciFetch) as unknown as (
+    url: string,
+    init: RequestInit & { dispatcher: Agent },
+  ) => Promise<Response>
+  const connection = openProviderConnection()
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), call.timeoutSeconds * 1000)
   const endpoint = `${trimSlashes(call.baseUrl)}/chat/completions`
@@ -84,7 +109,7 @@ export async function callProvider(call: UpstreamCall): Promise<UpstreamResult> 
     timeout_seconds: call.timeoutSeconds,
   })
   try {
-    const response = await fetchImpl(endpoint, {
+    const response = await send(endpoint, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -98,6 +123,7 @@ export async function callProvider(call: UpstreamCall): Promise<UpstreamResult> 
         stream_options: { include_usage: true },
       }),
       signal: controller.signal,
+      dispatcher: connection,
     })
 
     if (!response.ok) {
@@ -143,6 +169,7 @@ export async function callProvider(call: UpstreamCall): Promise<UpstreamResult> 
     }
   } finally {
     clearTimeout(timer)
+    void connection.close()
   }
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "@cmoniq/cmoniq-quotapus",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Use every drop of your AI subscription room",
   "keywords": [
     "cmoniq",
@@ -15,7 +15,9 @@
     "subscription-room",
     "quota-limits",
     "local-gateway",
-    "allowed-models"
+    "allowed-models",
+    "usage-limits",
+    "rate-limits"
   ],
   "license": "Apache-2.0",
   "repository": {
@@ -43,10 +45,11 @@
     "build": "if [ -f ../lib/build_atomic.mjs ]; then node ../lib/build_atomic.mjs; else tsc && chmod +x dist/src/cli.js; fi",
     "typecheck": "tsc --noEmit",
     "test": "npm run build && if [ -f ../lib/run_tests.mjs ]; then node ../lib/run_tests.mjs --import ./dist/test/suite-setup.js dist/test/*.test.js; else node --test --test-concurrency=4 --import ./dist/test/suite-setup.js dist/test/*.test.js; fi",
+    "test:file": "sh -c 'if [ -f ../lib/run_targeted_tests.mjs ]; then exec node ../lib/run_targeted_tests.mjs \"$@\"; else exec node --test \"$@\"; fi' --",
     "clean": "rm -rf dist"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.19.0"
   },
   "files": [
     "dist/src",
@@ -61,10 +64,11 @@
     "assets"
   ],
   "dependencies": {
-    "@cmoniq/cmoniq-config": "^0.6.0",
+    "@cmoniq/cmoniq-config": "^0.8.0",
     "@cmoniq/cmoniq-logging": "^0.7.0",
     "@cmoniq/cmoniq-lockodile": "^0.3.0",
-    "@cmoniq/cmoniq-rizzler": "^0.3.0"
+    "@cmoniq/cmoniq-rizzler": "^0.5.0",
+    "undici": "^8.14.1"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

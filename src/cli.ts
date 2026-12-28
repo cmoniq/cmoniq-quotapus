@@ -29,6 +29,8 @@
  * 0 (SRQ-QTP-007).
  */
 
+import { realpathSync } from "node:fs"
+import { pathToFileURL } from "node:url"
 import { QUOTAPUS_SYNC_ACTIVITY_LEVEL, runSyncActivityCommand } from "./activity-command.js"
 import { QUOTAPUS_ADVISE_LEVEL, runAdviseCommand } from "./advise-command.js"
 import { QUOTAPUS_SYNC_QUOTA_LEVEL, runSyncQuotaCommand } from "./sync-quota-command.js"
@@ -90,6 +92,8 @@ const USAGE = [
   "                                     inspect, preview, enable, mute, disable, or rotate optional anonymous telemetry",
   "  quotapus feedback [--rating 1-5] [--category <cat>] [--summary <text>] [--origin human|agent_assisted] [--dry-run|--send] [--json]",
   "                                     preview (default) or send redacted voluntary product feedback",
+  "  quotapus help | --help | -h        print this usage",
+  "  quotapus version | --version | -V  print the version",
   "",
   "the configuration of the process:",
   `  ${DEFAULT_CONFIG_PATH} (or the path of --config, or $QUOTAPUS_CONFIG)`,
@@ -185,7 +189,14 @@ async function main(argv: string[]): Promise<number> {
 
 /** Do what the command line asks and tell the code the run ends with. */
 async function run(argv: string[]): Promise<number> {
-  if (argv[0] === "--version") {
+  if (argv[0] === "--version" || argv[0] === "-V") {
+    if (argv.length > 1) {
+      reportRefusal(
+        `REFUSED: "${argv[0]}" does not accept extra arguments ("${argv[1]}").\nRun: quotapus --version`,
+        "quotapus.command.refused",
+      )
+      return 2
+    }
     printResult(VERSION)
     return 0
   }
@@ -321,14 +332,30 @@ function reasonOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
+export async function runCli(argv: string[]): Promise<number> {
+  return await main(argv)
+}
+
+function isDirectEntrypoint(): boolean {
+  const entry = process.argv[1]
+  if (!entry) return false
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(entry)).href
+  } catch {
+    return false
+  }
+}
+
 /** Start the tool. */
-main(process.argv.slice(2)).then(
-  (code) => {
-    if (code !== 0) process.exitCode = code
-  },
-  (err: unknown) => {
-    reportError(startRefusal(reasonOf(err)), "quotapus.start.failed")
-    closeLogger(1)
-    process.exitCode = 1
-  },
-)
+if (isDirectEntrypoint()) {
+  main(process.argv.slice(2)).then(
+    (code) => {
+      if (code !== 0) process.exitCode = code
+    },
+    (err: unknown) => {
+      reportError(startRefusal(reasonOf(err)), "quotapus.start.failed")
+      closeLogger(1)
+      process.exitCode = 1
+    },
+  )
+}

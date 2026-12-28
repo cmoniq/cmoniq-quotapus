@@ -1,19 +1,38 @@
 /**
  * Optional extension seam for quotapus Free Core.
  *
- * When a compatible extension package (such as `@cmoniq/cmoniq-quotapus-pro`) is installed
- * alongside quotapus, `quotapus serve` loads its `createQuotapusExtension()` factory and
- * starts it alongside the HTTP gateway. When no extension is installed, Free Core serves
- * normally with zero nagging and zero background loops.
+ * When a compatible extension package (by default `@cmoniq-pro/quotapus-pro`, with legacy
+ * fallback `@cmoniq/cmoniq-quotapus-pro`, `cmoniq-tools.json` `extensionEntry`, and
+ * `<XDG data root>/cmoniq/pro/quotapus-pro/`) is installed alongside quotapus, `quotapus serve`
+ * loads its `createQuotapusExtension()` factory and starts it alongside the HTTP gateway. When
+ * no extension is installed (or `QUOTAPUS_EXTENSION=""`), Free Core serves normally with zero
+ * nagging and zero background loops.
  */
 
 import type { Logger } from "@cmoniq/cmoniq-logging"
 import type { QuotapusConfig } from "./config.js"
+import {
+  isExtensionModuleNotFound,
+  resolveRegistryExtensionEntry,
+  resolveXdgProExtensionEntry,
+  toImportSpecifier,
+} from "./extension-resolve.js"
 import type { LimitsAnswer } from "./limits.js"
 import { reportNote, reportWarning } from "./output.js"
 
-/** Default package name probed for the Pro scheduling extension. */
-export const DEFAULT_EXTENSION_PACKAGE = "@cmoniq/cmoniq-quotapus-pro"
+/** Canonical package name probed first for the optional Pro scheduling extension. */
+export const DEFAULT_EXTENSION_PACKAGE = "@cmoniq-pro/quotapus-pro"
+
+/** Legacy package name probed after `@cmoniq-pro/quotapus-pro` during transition. */
+export const LEGACY_EXTENSION_PACKAGE = "@cmoniq/cmoniq-quotapus-pro"
+
+const DEFAULT_PACKAGES = [DEFAULT_EXTENSION_PACKAGE, LEGACY_EXTENSION_PACKAGE] as const
+
+/** Optional dependency-injection hooks for deterministic extension resolution tests. */
+export interface QuotapusExtensionLoadOptions {
+  readonly env?: NodeJS.ProcessEnv
+  readonly importModule?: (specifier: string) => Promise<unknown>
+}
 
 /** Read-only runtime handles provided by quotapus Free Core to an installed extension. */
 export interface QuotapusExtensionContext {
@@ -40,38 +59,29 @@ export interface QuotapusExtension {
 /** Factory exported by an extension package. */
 export type QuotapusExtensionFactory = () => QuotapusExtension
 
-/** Determine whether an import failure means the optional package is simply not installed. */
-function isModuleNotFound(error: unknown, specifier: string): boolean {
-  if (!(error instanceof Error)) return false
-  const code = (error as NodeJS.ErrnoException).code
-  if (code !== "ERR_MODULE_NOT_FOUND" && code !== "MODULE_NOT_FOUND") return false
-  return error.message.includes(specifier)
+function isValidExtension(value: unknown): value is QuotapusExtension {
+  if (value === null || typeof value !== "object") return false
+  const candidate = value as Record<string, unknown>
+  return (
+    typeof candidate["name"] === "string" &&
+    candidate["name"].trim() !== "" &&
+    typeof candidate["start"] === "function"
+  )
 }
 
-/**
- * Load an optional quotapus extension module if installed.
- *
- * Precedence: explicit `specifier` argument > `QUOTAPUS_EXTENSION` env var >
- * `@cmoniq/cmoniq-quotapus-pro`. Setting `specifier` or `QUOTAPUS_EXTENSION` to `""`
- * explicitly disables extension loading.
- */
-export async function loadQuotapusExtension(
-  specifier?: string,
-): Promise<QuotapusExtension | undefined> {
-  const target =
-    specifier !== undefined
-      ? specifier
-      : process.env.QUOTAPUS_EXTENSION !== undefined
-        ? process.env.QUOTAPUS_EXTENSION
-        : DEFAULT_EXTENSION_PACKAGE
-
-  if (target.trim() === "") return undefined
-
+async function tryImportCandidate(
+  target: string,
+  importModule: (specifier: string) => Promise<unknown>,
+): Promise<
+  | { readonly status: "loaded"; readonly extension: QuotapusExtension }
+  | { readonly status: "absent" }
+  | { readonly status: "invalid" }
+> {
   let mod: unknown
   try {
-    mod = await import(target)
+    mod = await importModule(toImportSpecifier(target))
   } catch (error) {
-    if (isModuleNotFound(error, target)) return undefined
+    if (isExtensionModuleNotFound(error, target, DEFAULT_PACKAGES)) return { status: "absent" }
     const reason = error instanceof Error ? error.message : String(error)
     reportWarning(
       `WARNING: quotapus could not load extension "${target}": ${reason}. Continuing in Free Core mode.`,
@@ -79,7 +89,7 @@ export async function loadQuotapusExtension(
       error instanceof Error ? error : undefined,
       { extension: target },
     )
-    return undefined
+    return { status: "invalid" }
   }
 
   const factory = (mod as { createQuotapusExtension?: unknown }).createQuotapusExtension
@@ -90,12 +100,76 @@ export async function loadQuotapusExtension(
       undefined,
       { extension: target },
     )
-    return undefined
+    return { status: "invalid" }
   }
 
-  const extension = (factory as QuotapusExtensionFactory)()
+  let extension: unknown
+  try {
+    extension = (factory as QuotapusExtensionFactory)()
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    reportWarning(
+      `WARNING: extension "${target}" createQuotapusExtension() threw: ${reason}. Continuing in Free Core mode.`,
+      "quotapus.extension.invalid",
+      error instanceof Error ? error : undefined,
+      { extension: target },
+    )
+    return { status: "invalid" }
+  }
+
+  if (!isValidExtension(extension)) {
+    reportWarning(
+      `WARNING: extension "${target}" createQuotapusExtension() returned an invalid extension descriptor. Continuing in Free Core mode.`,
+      "quotapus.extension.invalid",
+      undefined,
+      { extension: target },
+    )
+    return { status: "invalid" }
+  }
+
   reportNote(`quotapus loaded extension "${extension.name}"`, "quotapus.extension.loaded", {
     extension: extension.name,
   })
-  return extension
+  return { status: "loaded", extension }
+}
+
+/**
+ * Load an optional quotapus extension module if installed.
+ *
+ * Precedence:
+ * 1. Explicit `specifier` argument or `QUOTAPUS_EXTENSION` env var (`""` disables loading with no fallbacks).
+ * 2. Bare `@cmoniq-pro/quotapus-pro`, then legacy `@cmoniq/cmoniq-quotapus-pro`.
+ * 3. Existing absolute `tools["quotapus-pro"].extensionEntry` path in `cmoniq-tools.json`.
+ * 4. Existing entry inside `<XDG data root>/cmoniq/pro/quotapus-pro/` (`package.json` `main` or `dist/src/index.js`).
+ */
+export async function loadQuotapusExtension(
+  specifier?: string,
+  options: QuotapusExtensionLoadOptions = {},
+): Promise<QuotapusExtension | undefined> {
+  const env = options.env ?? process.env
+  const importModule = options.importModule ?? ((target: string) => import(target))
+
+  const explicit = specifier !== undefined ? specifier : env["QUOTAPUS_EXTENSION"]
+  if (explicit !== undefined) {
+    if (explicit.trim() === "") return undefined
+    const outcome = await tryImportCandidate(explicit, importModule)
+    return outcome.status === "loaded" ? outcome.extension : undefined
+  }
+
+  const candidates: Array<() => string | undefined> = [
+    () => DEFAULT_EXTENSION_PACKAGE,
+    () => LEGACY_EXTENSION_PACKAGE,
+    () => resolveRegistryExtensionEntry(env),
+    () => resolveXdgProExtensionEntry(env),
+  ]
+
+  for (const nextCandidate of candidates) {
+    const candidate = nextCandidate()
+    if (candidate === undefined) continue
+    const outcome = await tryImportCandidate(candidate, importModule)
+    if (outcome.status === "loaded") return outcome.extension
+    if (outcome.status === "invalid") return undefined
+  }
+
+  return undefined
 }

@@ -8,7 +8,7 @@
 import { limitsRefusal } from "./cli-refusals.js"
 import type { QuotapusConfig } from "./config.js"
 import { getLogger } from "./logger.js"
-import { renderLimits, renderLimitsHistory } from "./limits-report.js"
+import { renderLimits, renderLimitsHistory, validateLimitsAnswer } from "./limits-report.js"
 import { printResult, reportNote, reportRefusal } from "./output.js"
 import { renderLimitsHistorySummary } from "./quota-analytics-report.js"
 import { requestQuotapusJson } from "./remote-client.js"
@@ -61,6 +61,16 @@ export async function showLimits(
     outcome.set({ status: reply.status ?? null, reason: reply.reason })
     outcome.end("failed", { level: "ERROR", message: limitsRefusal(port, reply.reason) })
     return 1
+  }
+  if (!wantHistory) {
+    try {
+      validateLimitsAnswer(reply.body)
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err)
+      outcome.set({ status: 200, reason })
+      outcome.end("failed", { level: "ERROR", message: limitsRefusal(port, reason) })
+      return 1
+    }
   }
   outcome.set({ status: 200, reason: null })
   outcome.end("answered", { level: "INFO", message: "quotapus reads the room left in the subscriptions" })

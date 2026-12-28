@@ -10,6 +10,18 @@ import { accessSync, constants, existsSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { xdgConfigHome } from "@cmoniq/cmoniq-config"
+import { REMOTE_ENV_FILENAME, readRemoteEnvConfig } from "./remote-client.js"
+import {
+  SYSTEMD_SYNC_UNIT_NAME,
+  inspectSystemdSyncTimer,
+  runScheduleCommand,
+  type ScheduleCommandResult,
+  type ScheduleCommandRunner,
+  type SystemdTimerState,
+} from "./sync-quota-timer.js"
+
+export { SYSTEMD_SYNC_UNIT_NAME, inspectSystemdSyncTimer, runScheduleCommand }
+export type { ScheduleCommandResult, ScheduleCommandRunner, SystemdTimerState }
 
 /** Default interval between periodic workstation `quotapus sync-quota` runs (minutes). */
 export const DEFAULT_SYNC_INTERVAL_MINUTES = 10
@@ -18,8 +30,11 @@ export const DEFAULT_SYNC_INTERVAL_MINUTES = 10
 export const MIN_SYNC_INTERVAL_MINUTES = 1
 export const MAX_SYNC_INTERVAL_MINUTES = 60
 
-/** Managed Linux `systemd --user` unit stem (`quotapus-sync-quota.{service,timer}`). */
-export const SYSTEMD_SYNC_UNIT_NAME = "quotapus-sync-quota"
+/** Delay after boot before the first `systemd --user` quota sync fires (minutes). */
+export const SYSTEMD_TIMER_ON_BOOT_MINUTES = 2
+
+/** Delay after timer activation so post-boot installs and restarts arm a trigger instead of entering `active (elapsed)`. */
+export const SYSTEMD_TIMER_ON_ACTIVE_MINUTES = 1
 
 /** Managed macOS `launchd` LaunchAgent label. */
 export const LAUNCHD_SYNC_LABEL = "eu.cmoniq.quotapus.sync-quota"
@@ -42,6 +57,7 @@ export interface SyncQuotaSetupInspection {
   }
   readonly scheduleInstalled: boolean
   readonly schedulePaths: readonly string[]
+  readonly scheduleTimerState?: SystemdTimerState
   readonly claudeStatusLine: "quotapus" | "custom" | "absent"
   readonly claudeSettingsPath: string
 }
@@ -78,7 +94,7 @@ export function systemdSyncPaths(env: NodeJS.ProcessEnv): {
 
 /** Resolve the default optional `remote.env` file for `quotapus sync-quota`. */
 export function defaultRemoteEnvPath(env: NodeJS.ProcessEnv = process.env): string {
-  return join(xdgConfigHome(env), "quotapus", "remote.env")
+  return join(xdgConfigHome(env), "quotapus", REMOTE_ENV_FILENAME)
 }
 
 function isLoopbackHost(hostname: string): boolean {
@@ -97,18 +113,6 @@ function parseNonLoopbackOrigin(raw: string): string | undefined {
   }
 }
 
-function unquoteEnvValue(raw: string): string {
-  const trimmed = raw.trim()
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 2) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'") && trimmed.length >= 2)
-  ) {
-    return trimmed.slice(1, -1).trim()
-  }
-  const commentIdx = trimmed.indexOf(" #")
-  return (commentIdx === -1 ? trimmed : trimmed.slice(0, commentIdx)).trim()
-}
-
 /**
  * Detect a non-loopback remote quotapus gateway from `QUOTAPUS_REMOTE_URL` or `remote.env`.
  *
@@ -117,25 +121,16 @@ function unquoteEnvValue(raw: string): string {
 export function detectConfiguredRemoteUrl(
   env: NodeJS.ProcessEnv = process.env,
 ): ConfiguredRemoteGateway | undefined {
-  const fromEnv = env.QUOTAPUS_REMOTE_URL?.trim()
-  if (fromEnv) {
+  if (Object.prototype.hasOwnProperty.call(env, "QUOTAPUS_REMOTE_URL") && env.QUOTAPUS_REMOTE_URL !== undefined) {
+    const fromEnv = env.QUOTAPUS_REMOTE_URL.trim()
+    if (!fromEnv) return undefined
     const origin = parseNonLoopbackOrigin(fromEnv)
     return origin ? { url: origin, source: "env" } : undefined
   }
-  const envFile = defaultRemoteEnvPath(env)
-  if (!existsSync(envFile)) return undefined
-  try {
-    const lines = readFileSync(envFile, "utf8").split(/\r?\n/)
-    for (const line of lines) {
-      const match = /^\s*(?:export\s+)?QUOTAPUS_REMOTE_URL\s*=\s*(.+)$/.exec(line)
-      if (!match?.[1]) continue
-      const origin = parseNonLoopbackOrigin(unquoteEnvValue(match[1]))
-      if (origin) return { url: origin, source: "remote.env" }
-    }
-  } catch {
-    // Unreadable optional remote.env falls back cleanly to local mode.
-  }
-  return undefined
+  const fromFile = readRemoteEnvConfig(env)
+  if (!fromFile?.remoteUrl) return undefined
+  const origin = parseNonLoopbackOrigin(fromFile.remoteUrl)
+  return origin ? { url: origin, source: "remote.env" } : undefined
 }
 
 /** Resolve macOS `launchd` LaunchAgent plist path for `quotapus sync-quota`. */
@@ -207,6 +202,7 @@ export function readClaudeStatusLineState(
 export function inspectSyncQuotaSetup(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
+  runCmd?: ScheduleCommandRunner,
 ): SyncQuotaSetupInspection {
   const collectors = detectQuotaCollectorBinaries(env)
   const settingsFile = claudeSettingsPath(env)
@@ -221,10 +217,13 @@ export function inspectSyncQuotaSetup(
   }
   const scheduleInstalled =
     platform === "linux" ? schedulePaths.length === 2 : schedulePaths.length === 1
+  const scheduleTimerState =
+    platform === "linux" && scheduleInstalled ? inspectSystemdSyncTimer(env, runCmd) : undefined
   return {
     collectors,
     scheduleInstalled,
     schedulePaths,
+    ...(scheduleTimerState !== undefined ? { scheduleTimerState } : {}),
     claudeStatusLine: readClaudeStatusLineState(settingsFile),
     claudeSettingsPath: settingsFile,
   }
@@ -269,7 +268,8 @@ export function renderSystemdSyncTimer(intervalMinutes: number): string {
     "Description=quotapus - periodic workstation quota sync timer",
     "",
     "[Timer]",
-    "OnBootSec=2min",
+    `OnBootSec=${SYSTEMD_TIMER_ON_BOOT_MINUTES}min`,
+    `OnActiveSec=${SYSTEMD_TIMER_ON_ACTIVE_MINUTES}min`,
     `OnUnitActiveSec=${intervalMinutes}min`,
     "Persistent=true",
     `Unit=${SYSTEMD_SYNC_UNIT_NAME}.service`,

@@ -2,14 +2,14 @@
  * Tests for the manual-task subscription advisor (SRQ-QTP-024).
  *
  * Covers boundary cases, tie-breaking, exclusion safety, metamorphic/property invariants
- * (permutation invariance and monotonicity), HTTP route auth/validation, and CLI end-to-end
- * output including the compact `Recommended now:` footer inside `quotapus limits`.
+ * (permutation invariance and monotonicity), and the rendering of the advice and of the
+ * compact `Recommended now:` footer inside `quotapus limits`.
+ *
+ * The route and the command line that answer the advice live in
+ * `quotapus-advise-cli.test.ts`.
  */
 
 import assert from "node:assert/strict"
-import { mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { describe, it } from "node:test"
 import {
   ADVISE_STRATEGY,
@@ -19,78 +19,7 @@ import {
 import { formatDurationUntil, renderAdvice, renderAdviceSummary } from "../src/advise-report.js"
 import type { LimitsAnswer, LimitsSubscription } from "../src/limits.js"
 import { renderLimits } from "../src/limits-report.js"
-import { createScheduleRouteHandler } from "../src/schedule-routes.js"
-import { QuotapusServer } from "../src/server.js"
-import { buildConfigFor, call, KEY, runCli, scratch, startServer } from "./helpers.js"
-import { StandInProvider } from "./stand-in-minimax.js"
-
-const BASE_NOW = new Date("2026-12-25T14:44:25.000Z")
-const BASE_ISO = BASE_NOW.toISOString()
-
-function hoursFromBase(hours: number): string {
-  return new Date(BASE_NOW.getTime() + Math.round(hours * 3_600_000)).toISOString()
-}
-
-function makePoolSubscription(params: {
-  id: string
-  label: string
-  source?: string
-  note?: string
-  pools: ReadonlyArray<{
-    model: string
-    weekShare?: number
-    weekResetHours?: number
-    fiveHourShare?: number
-    fiveHourResetHours?: number
-    fiveHourIdle?: boolean
-    fiveHourUnknownReason?: string
-  }>
-}): LimitsSubscription {
-  const windows: LimitsSubscription["windows"][number][] = []
-  for (const pool of params.pools) {
-    if (pool.weekShare !== undefined) {
-      windows.push({
-        id: `${pool.model}:week`,
-        model: pool.model,
-        window: "week",
-        state: "known",
-        shareLeft: pool.weekShare,
-        ...(pool.weekResetHours !== undefined ? { resetAt: hoursFromBase(pool.weekResetHours) } : {}),
-        readAt: BASE_ISO,
-      })
-    }
-    if (pool.fiveHourUnknownReason !== undefined) {
-      windows.push({
-        id: `${pool.model}:5h`,
-        model: pool.model,
-        window: "5h",
-        state: "unknown",
-        reason: pool.fiveHourUnknownReason,
-        readAt: BASE_ISO,
-      })
-    } else if (pool.fiveHourShare !== undefined) {
-      windows.push({
-        id: `${pool.model}:5h`,
-        model: pool.model,
-        window: "5h",
-        state: "known",
-        shareLeft: pool.fiveHourShare,
-        ...(!pool.fiveHourIdle && pool.fiveHourResetHours !== undefined
-          ? { resetAt: hoursFromBase(pool.fiveHourResetHours) }
-          : {}),
-        readAt: BASE_ISO,
-      })
-    }
-  }
-  return {
-    id: params.id,
-    label: params.label,
-    state: "known",
-    ...(params.source ? { source: params.source } : {}),
-    ...(params.note ? { note: params.note } : {}),
-    windows,
-  }
-}
+import { BASE_ISO, BASE_NOW, hoursFromBase, makePoolSubscription } from "./advise-fixtures.js"
 
 describe("adviseSubscriptions (SRQ-QTP-024)", () => {
   it("ranks realistic multi-provider pools by weekly expiration pressure and excludes blocked/media pools", () => {
@@ -390,174 +319,5 @@ describe("adviseSubscriptions (SRQ-QTP-024)", () => {
     const renderedLimits = renderLimits(populated)
     assert.match(renderedLimits, /Recommended now:/)
     assert.match(renderedLimits, /1\. Claude \/ general \(claude\)/)
-  })
-})
-
-describe("GET /v1/advise and quotapus advise CLI (SRQ-QTP-024)", () => {
-  it("enforces bearer auth, rejects bad query params/methods, and serves ranked pools without leaking keys", async () => {
-    const standIn = new StandInProvider()
-    const address = await standIn.start()
-    const stateDir = mkdtempSync(join(tmpdir(), "quotapus-advise-http-"))
-    const bearerFixture = ["advise", "fixture", "bearer", "0123456789"].join("-")
-    const now = new Date()
-    const config = buildConfigFor(address)
-    const server = new QuotapusServer({
-      config: () => config,
-      providerKey: () => KEY,
-      subscriptionKey: () => KEY,
-      apiToken: bearerFixture,
-      stateDir: () => stateDir,
-      now: () => now,
-      extraRoute: createScheduleRouteHandler({
-        stateDir: () => stateDir,
-        onScheduleChange: () => {},
-        now: () => now,
-      }),
-    })
-    const port = await server.listen(0)
-
-    try {
-      // Unauthenticated request refused with 401.
-      const unauth = await fetch(`http://127.0.0.1:${port}/v1/advise`)
-      assert.equal(unauth.status, 401)
-
-      // Push a Claude snapshot resetting in 24h with 60% weekly room left.
-      const pushClaude = await fetch(`http://127.0.0.1:${port}/v1/limits/claude`, {
-        method: "PUT",
-        headers: {
-          authorization: `Bearer ${bearerFixture}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          source: "claude-statusline",
-          readAt: now.toISOString(),
-          windows: [
-            { model: "general", window: "5h", shareLeft: 0.7, resetAt: new Date(now.getTime() + 2 * 3_600_000).toISOString() },
-            { model: "general", window: "week", shareLeft: 0.6, resetAt: new Date(now.getTime() + 24 * 3_600_000).toISOString() },
-          ],
-        }),
-      })
-      assert.equal(pushClaude.status, 200)
-
-      // Method refusal and query parameter refusals.
-      const wrongMethod = await fetch(`http://127.0.0.1:${port}/v1/advise`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${bearerFixture}` },
-      })
-      assert.equal(wrongMethod.status, 405)
-
-      const badParam = await fetch(`http://127.0.0.1:${port}/v1/advise?bogus=1`, {
-        headers: { authorization: `Bearer ${bearerFixture}` },
-      })
-      assert.equal(badParam.status, 400)
-
-      const badSub = await fetch(`http://127.0.0.1:${port}/v1/advise?subscription=BAD!`, {
-        headers: { authorization: `Bearer ${bearerFixture}` },
-      })
-      assert.equal(badSub.status, 400)
-
-      const badFlag = await fetch(`http://127.0.0.1:${port}/v1/advise?allPools=maybe`, {
-        headers: { authorization: `Bearer ${bearerFixture}` },
-      })
-      assert.equal(badFlag.status, 400)
-
-      // Authenticated valid query.
-      const ok = await fetch(`http://127.0.0.1:${port}/v1/advise`, {
-        headers: { authorization: `Bearer ${bearerFixture}` },
-      })
-      assert.equal(ok.status, 200)
-      const bodyText = await ok.text()
-      assert.equal(bodyText.includes(KEY), false, "must never leak provider subscription key")
-      const body = JSON.parse(bodyText) as {
-        recommended: Array<{ subscription: string; pool: string; rank: number }>
-        excluded: Array<{ subscription: string; pool?: string; kind: string }>
-      }
-      assert.ok(body.recommended.some((c) => c.subscription === "claude" && c.pool === "general"))
-      assert.ok(body.recommended.some((c) => c.subscription === "minimax" && c.pool === "general"))
-      assert.ok(body.excluded.some((e) => e.subscription === "minimax" && e.pool === "video" && e.kind === "media_pool"))
-
-      // CLI end-to-end via remote env (advise text, advise --json, --all-pools, limits footer).
-      const remoteEnv = {
-        QUOTAPUS_REMOTE_URL: `http://127.0.0.1:${port}`,
-        QUOTAPUS_API_TOKEN: bearerFixture,
-      }
-      const cliText = await runCli(["advise"], remoteEnv)
-      assert.equal(cliText.code, 0, cliText.stderr)
-      assert.match(cliText.stdout, /Recommended subscriptions for manual tasks right now:/)
-      assert.match(cliText.stdout, /1\. /)
-      assert.match(cliText.stdout, /Not recommended:/)
-      assert.equal(cliText.stdout.includes(KEY), false)
-
-      const cliAllPools = await runCli(["advise", "--all-pools", "--json"], remoteEnv)
-      assert.equal(cliAllPools.code, 0, cliAllPools.stderr)
-      const parsedAll = JSON.parse(cliAllPools.stdout) as {
-        includeAllPools: boolean
-        recommended: Array<{ subscription: string; pool: string }>
-      }
-      assert.equal(parsedAll.includeAllPools, true)
-      assert.ok(parsedAll.recommended.some((c) => c.subscription === "minimax" && c.pool === "video"))
-
-      const cliFiltered = await runCli(["advise", "--subscription", "claude", "--json"], remoteEnv)
-      assert.equal(cliFiltered.code, 0, cliFiltered.stderr)
-      const parsedFiltered = JSON.parse(cliFiltered.stdout) as {
-        subscriptionFilter: string
-        recommended: Array<{ subscription: string }>
-      }
-      assert.equal(parsedFiltered.subscriptionFilter, "claude")
-      assert.deepEqual(parsedFiltered.recommended.map((c) => c.subscription), ["claude"])
-
-      const cliLimits = await runCli(["limits"], remoteEnv)
-      assert.equal(cliLimits.code, 0, cliLimits.stderr)
-      assert.match(cliLimits.stdout, /Recommended now:/)
-
-      // CLI validation refusals (exit code 2).
-      const missingSub = await runCli(["advise", "--subscription"], remoteEnv)
-      assert.equal(missingSub.code, 2)
-      assert.match(missingSub.stderr, /^REFUSED:/)
-
-      const invalidSub = await runCli(["advise", "--subscription", "INVALID!"], remoteEnv)
-      assert.equal(invalidSub.code, 2)
-      assert.match(invalidSub.stderr, /^REFUSED:/)
-    } finally {
-      await server.close()
-      await standIn.stop()
-    }
-  })
-
-  it("works against a local loopback server using --config", async () => {
-    const standIn = new StandInProvider()
-    const address = await standIn.start()
-    const { server, port } = await startServer(buildConfigFor(address), {
-      subscriptionKey: () => KEY,
-    })
-    const configPath = join(scratch, "advise-local.json")
-    writeFileSync(
-      configPath,
-      JSON.stringify({
-        port,
-        upstream: { baseUrl: address, provider: "minimax", timeoutSeconds: 5 },
-        allowedModels: ["minimax-m3.1-flash"],
-        subscriptionKeys: { minimax: "env://UNUSED_TEST_KEY" },
-      }),
-    )
-
-    try {
-      const answer = await call(port, undefined, "/v1/advise")
-      assert.equal(answer.status, 200)
-      assert.equal(answer.body.recommended[0].subscription, "minimax")
-      assert.equal(answer.body.recommended[0].pool, "general")
-
-      const cli = await runCli(["advise", "--config", configPath, "--json"], {
-        QUOTAPUS_REMOTE_URL: "",
-        QUOTAPUS_API_TOKEN: "",
-      })
-      assert.equal(cli.code, 0, cli.stderr)
-      const parsed = JSON.parse(cli.stdout) as { recommended: Array<{ subscription: string; pool: string }> }
-      assert.equal(parsed.recommended[0]?.subscription, "minimax")
-      assert.equal(parsed.recommended[0]?.pool, "general")
-    } finally {
-      await server.close()
-      await standIn.stop()
-    }
   })
 })

@@ -26,25 +26,31 @@ quotapus <command> [options]
 | :--- | :--- | :--- |
 | `quotapus serve` | `[--config <path>]` | Start the loopback HTTP server (`127.0.0.1`), watch config for hot reloads, and load any installed extension |
 | `quotapus check` | `[--config <path>]` | Validate the JSON config and resolve the active provider's subscription key without starting the server |
-| `quotapus limits` | `[--config <path>] [--history] [--summary] [--subscription <id>] [--since <iso>] [--until <iso>] [--limit <n>] [--json]` | Query `GET /limits` for live subscription room (`weeklyEquivalentLeft`, `fitSafetyFactor`, and compact `Recommended now:` footer) or `GET /v1/limits/history` (`--history`, plus `--summary` for per-pool observed burn rate, projected unused room at reset, and depletion estimates) on the local or remote (`QUOTAPUS_REMOTE_URL`) gateway (`quotapus limits` never reads keys directly) |
+| `quotapus limits` | `[--config <path>] [--history] [--summary] [--subscription <id>] [--since <iso>] [--until <iso>] [--limit <n>] [--json]` | Query `GET /limits` for live subscription room (`weeklyEquivalentLeft`, `fitSafetyFactor`, and compact `Recommended now:` footer) or `GET /v1/limits/history` (`--history`, plus `--summary` for per-pool observed burn rate, projected unused room at reset, and depletion estimates) on the local or remote (`QUOTAPUS_REMOTE_URL` or `~/.config/quotapus/remote.env`) gateway (`quotapus limits` never reads keys directly) |
 | `quotapus advise` | `[dismiss] [--config <path>] [--subscription <id>] [--all-pools] [--json]` | Query `GET /v1/advise` to rank eligible coding subscription pools by weekly expiration pressure (with bounded confidence-weighted pace adjustment from recorded quota history when available) and mirror fresh advice to local `rizzstructions`; use `quotapus advise dismiss [--subscription <id\|*>] [--pool <name>] [--for <duration>] [--until <iso>] [--clear]` to snooze or clear in-chat switch nudges |
 | `quotapus unreserved` | `add\|list\|remove [...]` | Create, list, or delete one-off unreserved calendar windows (`--start`, `--end`, `--reason`, repeatable `--priority <selector>`) against the local or remote gateway |
 | `quotapus sync-activity` | `[--machine <id>] [--subscription <id>] [--json]` | Extract hour-truncated local OpenCode/Claude timestamps (last 4 weeks, no text or paths) and upload them via `PUT /v1/activity/:machineId` |
 | `quotapus sync-quota` | `[install\|uninstall] [--provider <google\|openai>...] [--from-claude-statusline] [--print-status] [--machine <id>] [--config <path>] [--dry-run] [--json]` | Auto-detect installed local workstation CLIs (`agy usage --json`, `codex app-server` `account/rateLimits/read`), skipping absent CLIs unless `--provider` is explicit, or ingest Claude Code `statusLine` stdin JSON and upload via `PUT /v1/limits/:subscription`; use `sync-quota install --yes [--interval <1..60>] [--claude-statusline] [--env-file <path>]` and `sync-quota uninstall` to manage a reversible periodic timer (`systemd --user` on Linux/WSL, `launchd` on macOS) and optional Claude `statusLine` wiring |
 | `quotapus init` | `[--config <path>] [--yes] [--force] [--json]` | Write starter `config.json` (when absent or `--force`), register `tools.quotapus` in `cmoniq-tools.json`, and install bundled skills (refuses without `--yes`) |
 | `quotapus update` | `[--config <path>] [--json]` | Refresh `tools.quotapus` in `cmoniq-tools.json` and bundled skills from the active config without overwriting `config.json` |
-| `quotapus doctor` | `[--config <path>] [--json]` | Verify config validity, active subscription key resolution, `tools.quotapus` registry entry, bundled skills, local `quota-freshness` (30-minute threshold, detected CLIs, and schedule), and local `rizzstructions` reachability |
+| `quotapus doctor` | `[--config <path>] [--json]` | Verify config validity, active subscription key resolution, `tools.quotapus` registry entry, bundled skills, `quota-freshness` (30-minute threshold, detected CLIs, and active/enabled Linux `systemd --user` sync timer state), and local `rizzstructions` reachability |
 | `quotapus uninstall` | `[--config <path>] [--purge] [--json]` | Remove bundled skills, any quotapus-managed `sync-quota` timer or Claude `statusLine` entry (preserving custom user settings), and unregister `tools.quotapus` from `cmoniq-tools.json` while keeping `config.json` and log archives intact unless `--purge` is passed |
 | `quotapus telemetry` | `[status\|preview\|enable\|mute\|disable\|reset-id] [--json]` | Inspect, preview, enable, mute, disable, or rotate optional anonymous telemetry (`dailyPulse` defaults to off) |
 | `quotapus feedback` | `[--rating 1-5] [--category <cat>] [--summary <text>] [--origin human\|agent_assisted] [--dry-run\|--send] [--json]` | Preview (default) or send redacted voluntary product feedback |
 | `quotapus version` | — | Print the package version from `package.json` (`--version` also supported) |
 | `quotapus help` | — | Print root or command-level usage (`--help` / `-h` supported at every level) |
 
-### Config Path Resolution
+### Config Path & Remote Target Resolution
 
+Config path (for `serve`, `check`, lifecycle commands, and local fallback):
 1. `--config <path>` (or `--config=<path>`)
 2. `$QUOTAPUS_CONFIG` environment variable
 3. `$XDG_CONFIG_HOME/quotapus/config.json` (defaults to `~/.config/quotapus/config.json`)
+
+Remote gateway target (for `limits`, `advise`, `unreserved`, `sync-activity`, and `sync-quota` when `--config` is not passed):
+1. `$QUOTAPUS_REMOTE_URL` environment variable (pass `QUOTAPUS_REMOTE_URL=""` to opt out and force local loopback)
+2. `$XDG_CONFIG_HOME/quotapus/remote.env` (defaults to `~/.config/quotapus/remote.env`, supplying `QUOTAPUS_REMOTE_URL` and optional `QUOTAPUS_API_TOKEN`)
+3. Local loopback `http://127.0.0.1:<port>` from the resolved `config.json`
 
 ### Exit Codes
 
@@ -58,7 +64,7 @@ quotapus <command> [options]
 
 ## HTTP Routes
 
-`quotapus serve` binds to `127.0.0.1:<port>` by default. Setting `bindHost` in config or `QUOTAPUS_HOST` to a non-loopback address requires `QUOTAPUS_API_TOKEN` (>= 16 characters) at startup and enforces `Authorization: Bearer` on every route except `GET /health`.
+`quotapus serve` binds to `127.0.0.1:<port>` by default. Setting `bindHost` in config or `QUOTAPUS_HOST` to a non-loopback address requires `QUOTAPUS_API_TOKEN` (>= 16 characters) at startup and enforces `Authorization: Bearer` on every route except `GET /health`. The server refuses such a bind outright when the token is missing or shorter than 16 characters — the command line and a program that starts the server itself are both refused.
 
 | Route | Purpose |
 | :--- | :--- |
@@ -185,9 +191,9 @@ Run `quotapus check --config ~/.config/quotapus/config.json` before enabling or 
 
 When `quotapus serve` starts, `loadQuotapusExtension()` checks for an optional extension exporting `createQuotapusExtension()`:
 
-- **Precedence:** explicit argument > `QUOTAPUS_EXTENSION` env var > `@cmoniq/cmoniq-quotapus-pro`.
+- **Precedence:** explicit argument > `QUOTAPUS_EXTENSION` env var > `@cmoniq-pro/quotapus-pro` > legacy `@cmoniq/cmoniq-quotapus-pro` > existing absolute `tools["quotapus-pro"].extensionEntry` in `cmoniq-tools.json` > existing entry in `$XDG_DATA_HOME/cmoniq/pro/quotapus-pro/` (`package.json` `main` or `dist/src/index.js`, defaulting to `~/.local/share/cmoniq/pro/quotapus-pro/`).
 - **Silent absence:** if the package is not installed, Free Core runs cleanly with zero warnings or background loops.
-- **Explicit disable:** set `QUOTAPUS_EXTENSION=""` to skip extension loading even if installed.
+- **Explicit disable:** set `QUOTAPUS_EXTENSION=""` to skip extension loading (and all fallbacks) even if installed.
 - **Broken extension:** logs `WARNING:` (`quotapus.extension.failed` or `quotapus.extension.invalid`) and continues serving in Free Core mode.
 
 ### Structured Run Archives

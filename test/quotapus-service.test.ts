@@ -25,39 +25,42 @@ const CLI = join(import.meta.dirname, "..", "src", "cli.js")
 describe("the service", () => {
   it("answers the question whether it runs (SRQ-QTP-009)", async () => {
     const { server, port } = await startServer(buildConfig())
+    try {
+      const answer = await call(port, undefined, "/health")
 
-    const answer = await call(port, undefined, "/health")
-
-    assert.equal(answer.status, 200)
-    assert.equal(answer.body.status, "ok")
-    assert.equal(answer.body.service, "quotapus")
-
-    await server.close()
+      assert.equal(answer.status, 200)
+      assert.equal(answer.body.status, "ok")
+      assert.equal(answer.body.service, "quotapus")
+    } finally {
+      await server.close()
+    }
   })
 
   it("listens on the loopback interface only (SRQ-QTP-005)", async () => {
     // A server that binds 127.0.0.1 is not reachable from another machine (SRQ-QTP-005).
     const { server } = await startServer(buildConfig())
-
-    assert.equal(server.address?.startsWith("127.0.0.1:"), true)
-
-    await server.close()
+    try {
+      assert.equal(server.address?.startsWith("127.0.0.1:"), true)
+    } finally {
+      await server.close()
+    }
   })
 
   it("answers the question which models it serves (SRQ-QTP-013)", async () => {
     const { server, port } = await startServer(buildConfig())
+    try {
+      const answer = await call(port, undefined, "/v1/models")
 
-    const answer = await call(port, undefined, "/v1/models")
-
-    assert.equal(answer.status, 200)
-    assert.equal(answer.body.object, "list")
-    // The answer holds the models of the configuration that serves now.
-    assert.deepEqual(answer.body.data, [
-      { id: "minimax-m3.1-flash", object: "model", owned_by: "quotapus" },
-      { id: "MiniMax-M4", object: "model", owned_by: "quotapus" },
-    ])
-
-    await server.close()
+      assert.equal(answer.status, 200)
+      assert.equal(answer.body.object, "list")
+      // The answer holds the models of the configuration that serves now.
+      assert.deepEqual(answer.body.data, [
+        { id: "minimax-m3.1-flash", object: "model", owned_by: "quotapus" },
+        { id: "MiniMax-M4", object: "model", owned_by: "quotapus" },
+      ])
+    } finally {
+      await server.close()
+    }
   })
 
   it("answers the changed models after a change of the configuration (SRQ-QTP-013)", async () => {
@@ -114,49 +117,53 @@ describe("the service", () => {
   it("takes a changed configuration for the next request (SRQ-QTP-010, SRQ-QTP-007)", async () => {
     const standIn = new StandInProvider()
     const address = await standIn.start()
-    const configPath = join(scratch, "reload.json")
-    const write = (allowedModels: string[]): void => {
-      writeFileSync(
-        configPath,
-        JSON.stringify({
-          port: 8791,
-          upstream: { baseUrl: address, provider: "minimax", timeoutSeconds: 5 },
-          allowedModels,
-          subscriptionKeys: { minimax: "env://MINIMAX_API_KEY" },
-        }),
-      )
+    let holder: ConfigHolder | undefined
+    let server: QuotapusServer | undefined
+    try {
+      const configPath = join(scratch, "reload.json")
+      const write = (allowedModels: string[]): void => {
+        writeFileSync(
+          configPath,
+          JSON.stringify({
+            port: 8791,
+            upstream: { baseUrl: address, provider: "minimax", timeoutSeconds: 5 },
+            allowedModels,
+            subscriptionKeys: { minimax: "env://MINIMAX_API_KEY" },
+          }),
+        )
+      }
+      write(["minimax-m3.1-flash"])
+      const loaded = parseConfig(readFileSync(configPath, "utf8"))
+      assert.equal(loaded.ok, true)
+      if (!loaded.ok) return
+
+      holder = new ConfigHolder(configPath, loaded.config)
+      const refusals: string[] = []
+      holder.start((result) => {
+        if (!result.ok) refusals.push(result.reason)
+      })
+      server = new QuotapusServer({ config: () => holder!.config, providerKey: () => KEY })
+      const port = await server.listen(0)
+
+      const before = await call(port, { caller: "reqoncile", model: "MiniMax-M4", messages: [{}] })
+      assert.equal(before.status, 400)
+
+      write(["minimax-m3.1-flash", "MiniMax-M4"])
+      assert.equal(await waitFor(() => holder!.config.allowedModels.includes("MiniMax-M4")), true)
+      const after = await call(port, { caller: "reqoncile", model: "MiniMax-M4", messages: [{}] })
+      assert.equal(after.status, 200)
+      assert.equal(standIn.requests[0]?.body.model, "MiniMax-M4")
+
+      // A configuration that cannot be loaded keeps the previous one serving.
+      writeFileSync(configPath, "{ this is not json")
+      assert.equal(await waitFor(() => refusals.length > 0), true)
+      const stillWorking = await call(port, { caller: "reqoncile", model: "MiniMax-M4", messages: [{}] })
+      assert.equal(stillWorking.status, 200)
+    } finally {
+      holder?.stop()
+      await server?.close()
+      await standIn.stop()
     }
-    write(["minimax-m3.1-flash"])
-    const loaded = parseConfig(readFileSync(configPath, "utf8"))
-    assert.equal(loaded.ok, true)
-    if (!loaded.ok) return
-
-    const holder = new ConfigHolder(configPath, loaded.config)
-    const refusals: string[] = []
-    holder.start((result) => {
-      if (!result.ok) refusals.push(result.reason)
-    })
-    const server = new QuotapusServer({ config: () => holder.config, providerKey: () => KEY })
-    const port = await server.listen(0)
-
-    const before = await call(port, { caller: "reqoncile", model: "MiniMax-M4", messages: [{}] })
-    assert.equal(before.status, 400)
-
-    write(["minimax-m3.1-flash", "MiniMax-M4"])
-    assert.equal(await waitFor(() => holder.config.allowedModels.includes("MiniMax-M4")), true)
-    const after = await call(port, { caller: "reqoncile", model: "MiniMax-M4", messages: [{}] })
-    assert.equal(after.status, 200)
-    assert.equal(standIn.requests[0]?.body.model, "MiniMax-M4")
-
-    // A configuration that cannot be loaded keeps the previous one serving.
-    writeFileSync(configPath, "{ this is not json")
-    assert.equal(await waitFor(() => refusals.length > 0), true)
-    const stillWorking = await call(port, { caller: "reqoncile", model: "MiniMax-M4", messages: [{}] })
-    assert.equal(stillWorking.status, 200)
-
-    holder.stop()
-    await server.close()
-    await standIn.stop()
   })
 
   it("keeps previous models when reload key fails and applies a rotated key when valid (SRQ-QTP-010, SRQ-QTP-013)", async () => {

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { test } from "node:test"
+import { after, test } from "node:test"
 
 /**
  * The unit of quotapus — the tests of the row SRQ-QTP-009.
@@ -19,10 +19,18 @@ import { test } from "node:test"
 const here = dirname(fileURLToPath(import.meta.url))
 const writer = join(here, "..", "..", "scripts", "write_unit_file.sh")
 const scratch = mkdtempSync(join(tmpdir(), "quotapus-unit-test-"))
+const FAKE_HOME = "/home/developer"
+
+after(() => {
+  rmSync(scratch, { recursive: true, force: true })
+})
 
 /** The answers of the writer of the unit. */
 async function writeUnit(args: readonly string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  const child = spawn("bash", [writer, ...args], { stdio: ["ignore", "pipe", "pipe"] })
+  const child = spawn("bash", [writer, ...args], {
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, HOME: FAKE_HOME },
+  })
   let stdout = ""
   let stderr = ""
   child.stdout.setEncoding("utf8")
@@ -59,8 +67,7 @@ test("the unit of quotapus names the path of the tools of the user", async () =>
   if (!unit.includes("ExecStart=/usr/local/bin/node /opt/quotapus/dist/src/cli.js serve --config /home/developer/.config/quotapus/config.json")) {
     throw new Error(`the unit does not run the tool as it was told to:\n${unit}`)
   }
-  const home = process.env.HOME ?? ""
-  if (!unit.includes(`Environment="PATH=${home}/.local/bin:`)) {
+  if (!unit.includes(`Environment="PATH=${FAKE_HOME}/.local/bin:`)) {
     throw new Error(`the unit does not name the local bin of the home in its path:\n${unit}`)
   }
   rmSync(unitFile, { force: true })

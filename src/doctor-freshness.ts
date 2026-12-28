@@ -9,7 +9,13 @@
 import { readCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
 import { readAllQuotaSnapshots } from "./quota-store.js"
 import { rizzstructionsServiceUrl } from "./rizzstructions-publish.js"
-import { detectConfiguredRemoteUrl, inspectSyncQuotaSetup } from "./sync-quota-install.js"
+import {
+  SYSTEMD_SYNC_UNIT_NAME,
+  detectConfiguredRemoteUrl,
+  inspectSyncQuotaSetup,
+  type ScheduleCommandRunner,
+  type SystemdTimerState,
+} from "./sync-quota-install.js"
 import type { DoctorCheck } from "./lifecycle-commands.js"
 
 /** Freshness threshold matching rizzstructions' `quota-advice` staleness guard (30 minutes). */
@@ -23,22 +29,59 @@ function formatAgeMinutes(ageMs: number): string {
   return rem === 0 ? `${hours}h ago` : `${hours}h ${rem}m ago`
 }
 
+function describeScheduleStatus(
+  scheduleInstalled: boolean,
+  timerState: SystemdTimerState | undefined,
+): { readonly summary: string; readonly remediation?: string } {
+  if (!scheduleInstalled) return { summary: "no periodic sync timer" }
+  const timerUnit = `${SYSTEMD_SYNC_UNIT_NAME}.timer`
+  switch (timerState) {
+    case "active":
+      return { summary: "periodic sync timer active" }
+    case "elapsed":
+      return {
+        summary: "periodic sync timer active (elapsed) with no next trigger",
+        remediation: `quotapus sync-quota install --yes && systemctl --user start ${SYSTEMD_SYNC_UNIT_NAME}.service`,
+      }
+    case "inactive-disabled":
+      return {
+        summary: "periodic sync timer installed but inactive and disabled",
+        remediation: `systemctl --user enable --now ${timerUnit} && quotapus sync-quota`,
+      }
+    case "inactive":
+      return {
+        summary: "periodic sync timer installed but inactive",
+        remediation: `systemctl --user start ${timerUnit} && quotapus sync-quota`,
+      }
+    case "disabled":
+      return {
+        summary: "periodic sync timer active but disabled (will not start on boot)",
+        remediation: `systemctl --user enable ${timerUnit}`,
+      }
+    default:
+      return { summary: "periodic sync installed" }
+  }
+}
+
 /** Check persisted multi-provider quota snapshot freshness and workstation sync wiring. */
 export function checkQuotaFreshnessDoctor(options: {
   readonly stateDir: string
   readonly env: NodeJS.ProcessEnv
   readonly now?: Date
   readonly platform?: NodeJS.Platform
+  readonly runCmd?: ScheduleCommandRunner
 }): DoctorCheck {
   const nowMs = (options.now ?? new Date()).getTime()
   const snapshots = readAllQuotaSnapshots(options.stateDir)
-  const setup = inspectSyncQuotaSetup(options.env, options.platform)
+  const setup = inspectSyncQuotaSetup(options.env, options.platform, options.runCmd)
 
   const detectedClis: string[] = []
   if (setup.collectors.google.available) detectedClis.push(setup.collectors.google.bin)
   if (setup.collectors.openai.available) detectedClis.push(setup.collectors.openai.bin)
   const cliSummary = detectedClis.length > 0 ? `CLIs: ${detectedClis.join(", ")}` : "no optional CLI collectors on PATH"
-  const scheduleSummary = setup.scheduleInstalled ? "periodic sync installed" : "no periodic sync timer"
+  const schedule = describeScheduleStatus(setup.scheduleInstalled, setup.scheduleTimerState)
+  const scheduleSummary = schedule.summary
+  const timerBroken = schedule.remediation !== undefined
   const claudeSummary =
     setup.claudeStatusLine === "quotapus"
       ? "claude statusLine wired"
@@ -51,9 +94,13 @@ export function checkQuotaFreshnessDoctor(options: {
     const needsSetup = detectedClis.length > 0 && !setup.scheduleInstalled
     return {
       name: "quota-freshness",
-      ok: true,
+      ok: !timerBroken,
       detail: `remote gateway configured at ${remoteGateway.url} (via ${remoteGateway.source}); snapshots are stored on the remote server (${cliSummary}; ${scheduleSummary}; ${claudeSummary})`,
-      ...(needsSetup ? { remediation: "quotapus sync-quota install --yes" } : {}),
+      ...(schedule.remediation
+        ? { remediation: schedule.remediation }
+        : needsSetup
+          ? { remediation: "quotapus sync-quota install --yes" }
+          : {}),
     }
   }
 
@@ -61,9 +108,13 @@ export function checkQuotaFreshnessDoctor(options: {
     const needsSetup = detectedClis.length > 0 && !setup.scheduleInstalled
     return {
       name: "quota-freshness",
-      ok: true,
+      ok: !timerBroken,
       detail: `no reported provider snapshots in ${options.stateDir} yet (${cliSummary}; ${scheduleSummary}; ${claudeSummary})`,
-      ...(needsSetup ? { remediation: "quotapus sync-quota install --yes" } : {}),
+      ...(schedule.remediation
+        ? { remediation: schedule.remediation }
+        : needsSetup
+          ? { remediation: "quotapus sync-quota install --yes" }
+          : {}),
     }
   }
 
@@ -85,20 +136,24 @@ export function checkQuotaFreshnessDoctor(options: {
       name: "quota-freshness",
       ok: false,
       detail: `all reported quota snapshots are stale (>30m): ${stale.join(", ")} (${scheduleSummary})`,
-      remediation: setup.scheduleInstalled
-        ? "quotapus sync-quota"
-        : "quotapus sync-quota && quotapus sync-quota install --yes",
+      remediation:
+        schedule.remediation ??
+        (setup.scheduleInstalled
+          ? "quotapus sync-quota"
+          : "quotapus sync-quota && quotapus sync-quota install --yes"),
     }
   }
 
   const staleSuffix = stale.length > 0 ? `; stale: ${stale.join(", ")}` : ""
   return {
     name: "quota-freshness",
-    ok: true,
+    ok: !timerBroken,
     detail: `fresh snapshots: ${fresh.join(", ")}${staleSuffix} (${scheduleSummary}; ${claudeSummary})`,
-    ...(!setup.scheduleInstalled && detectedClis.length > 0
-      ? { remediation: "quotapus sync-quota install --yes" }
-      : {}),
+    ...(schedule.remediation
+      ? { remediation: schedule.remediation }
+      : !setup.scheduleInstalled && detectedClis.length > 0
+        ? { remediation: "quotapus sync-quota install --yes" }
+        : {}),
   }
 }
 

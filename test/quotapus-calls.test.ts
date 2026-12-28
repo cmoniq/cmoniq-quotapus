@@ -283,9 +283,10 @@ describe("the errors of the provider", () => {
 })
 
 describe("the calls that take their time", () => {
-  it("answers a call that lasts longer than a minute (SRQ-QTP-003)", async () => {
-    // The provider closes a call that waits for the whole answer after 60 seconds, so
-    // quotapus has to wait for the answer as long as its configuration says.
+  it("answers a call that lasts longer than a minute (SRQ-QTP-003)", async (t) => {
+    // A model can need longer than a minute for its answer, so quotapus has to wait for
+    // the answer as long as its configuration says. Fake timers advance 61s deterministically
+    // over a real loopback SSE stream without sleeping a real wall-clock minute.
     const standIn = new StandInProvider()
     const address = await standIn.start()
     standIn.mode = "stream"
@@ -294,21 +295,31 @@ describe("the calls that take their time", () => {
       upstream: { baseUrl: address, provider: "minimax", timeoutSeconds: 120 },
     })
     const { server, port } = await startServer(config)
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] })
+    try {
+      const startedAt = Date.now()
+      const pending = call(port, { caller: "reqoncile", model: "minimax-m3.1-flash", messages: [{}] })
+      // Wait for real loopback HTTP request + initial SSE chunks to arm the stand-in timer.
+      while (standIn.calls === 0) {
+        await new Promise<void>((resolveTick) => setImmediate(resolveTick))
+      }
+      await new Promise<void>((resolveTick) => setImmediate(resolveTick))
+      t.mock.timers.tick(61_000)
+      const answer = await pending
+      const elapsedMs = Date.now() - startedAt
 
-    const startedAt = Date.now()
-    const answer = await call(port, { caller: "reqoncile", model: "minimax-m3.1-flash", messages: [{}] })
-    const elapsedMs = Date.now() - startedAt
-
-    assert.equal(answer.status, 200)
-    assert.equal(answer.body.choices[0].message.content, "the answer of the stand-in")
-    assert.equal(answer.body.choices[0].message.reasoning_content, "the reasoning of the stand-in")
-    assert.equal(elapsedMs > 60_000, true)
-
-    await server.close()
-    await standIn.stop()
+      assert.equal(answer.status, 200)
+      assert.equal(answer.body.choices[0].message.content, "the answer of the stand-in")
+      assert.equal(answer.body.choices[0].message.reasoning_content, "the reasoning of the stand-in")
+      assert.equal(elapsedMs >= 61_000, true)
+    } finally {
+      t.mock.timers.reset()
+      await server.close()
+      await standIn.stop()
+    }
   })
 
-  it("cuts a call that passes the time limit of the configuration (SRQ-QTP-003)", async () => {
+  it("cuts a call that passes the time limit of the configuration (SRQ-QTP-003)", async (t) => {
     // The time limit of the configuration covers the reading of the answer of the
     // provider: a provider that keeps writing past the limit ends with the error that
     // names the limit.
@@ -320,14 +331,23 @@ describe("the calls that take their time", () => {
       upstream: { baseUrl: address, provider: "minimax", timeoutSeconds: 5 },
     })
     const { server, port } = await startServer(config)
+    t.mock.timers.enable({ apis: ["setTimeout", "Date"] })
+    try {
+      const pending = call(port, { caller: "reqoncile", model: "minimax-m3.1-flash", messages: [{}] })
+      while (standIn.calls === 0) {
+        await new Promise<void>((resolveTick) => setImmediate(resolveTick))
+      }
+      await new Promise<void>((resolveTick) => setImmediate(resolveTick))
+      t.mock.timers.tick(5_000)
+      const answer = await pending
 
-    const answer = await call(port, { caller: "reqoncile", model: "minimax-m3.1-flash", messages: [{}] })
-
-    assert.equal(answer.status, 502)
-    assert.equal(answer.body.error.kind, "upstream_unreachable")
-    assert.match(answer.body.error.message, /time limit of 5 seconds/)
-
-    await server.close()
-    await standIn.stop()
+      assert.equal(answer.status, 502)
+      assert.equal(answer.body.error.kind, "upstream_unreachable")
+      assert.match(answer.body.error.message, /time limit of 5 seconds/)
+    } finally {
+      t.mock.timers.reset()
+      await server.close()
+      await standIn.stop()
+    }
   })
 })

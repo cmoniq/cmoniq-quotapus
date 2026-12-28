@@ -54,9 +54,9 @@ export class StandInProvider {
   /**
    * How long the answer of the stand-in takes.
    *
-   * The real provider closes a call that waits for the whole answer after 60 seconds, so
-   * the stand-in needs to be able to answer later than that: the test of a call that
-   * lasts longer than a minute proves that quotapus waits for the provider.
+   * A model can need longer than a minute for its answer, so the stand-in needs to be able
+   * to answer later than that: the test of a call that lasts longer than a minute proves
+   * that quotapus waits for the provider.
    */
   answerInMs = 0
   /** The time of the next reset that the stand-in names when it reports a reached limit. */

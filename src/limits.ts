@@ -10,6 +10,7 @@
  */
 
 import type { QuotapusConfig } from "./config.js"
+import { validateLimitsAnswer } from "./limits-report.js"
 import { evaluateQuotaSnapshot } from "./quota-evaluate.js"
 import {
   readAllQuotaSnapshots,
@@ -144,11 +145,13 @@ export async function readLimits(dependencies: LimitsDependencies): Promise<Limi
       ),
     )
   }
-  return {
+  const answer: LimitsAnswer = {
     readAt,
     fitSafetyFactor: config.fitSafetyFactor ?? DEFAULT_FIT_SAFETY_FACTOR,
     subscriptions,
   }
+  validateLimitsAnswer(answer)
+  return answer
 }
 
 /**
@@ -261,24 +264,37 @@ function windowsOf(
 ): readonly LimitsWindow[] {
   return plan.map((window) => {
     const id = `${window.model}:${window.window}`
-    const enrichFiveHour =
-      batchRoom !== undefined &&
-      !window.reason &&
-      id === `${batchRoom.room}:5h` &&
-      window.shareLeft !== undefined
-    const clampedShare =
-      window.shareLeft !== undefined ? Math.max(0, Math.min(1, window.shareLeft)) : undefined
+    const explicitReason = window.reason?.trim() || undefined
+    const hasFiniteShare = typeof window.shareLeft === "number" && Number.isFinite(window.shareLeft)
+    if (explicitReason !== undefined || !hasFiniteShare) {
+      return {
+        id,
+        model: window.model,
+        window: window.window,
+        state: "unknown",
+        reason: explicitReason ?? "the answer names no share that is left for the window",
+        ...(window.left === undefined ? {} : { left: window.left }),
+        ...(window.total === undefined ? {} : { total: window.total }),
+        ...(window.used === undefined ? {} : { used: window.used }),
+        ...(hasFiniteShare ? { shareLeft: window.shareLeft } : {}),
+        ...(window.resetAt === undefined ? {} : { resetAt: window.resetAt }),
+        ...(window.status === undefined ? {} : { status: window.status }),
+        readAt,
+      }
+    }
+    const shareLeft = window.shareLeft
+    const clampedShare = Math.max(0, Math.min(1, shareLeft))
+    const enrichFiveHour = batchRoom !== undefined && id === `${batchRoom.room}:5h`
     return {
       id,
       model: window.model,
       window: window.window,
-      state: window.reason ? "unknown" : "known",
-      ...(window.reason ? { reason: window.reason } : {}),
+      state: "known",
+      shareLeft,
       ...(window.left === undefined ? {} : { left: window.left }),
       ...(window.total === undefined ? {} : { total: window.total }),
       ...(window.used === undefined ? {} : { used: window.used }),
-      ...(window.shareLeft === undefined ? {} : { shareLeft: window.shareLeft }),
-      ...(enrichFiveHour && clampedShare !== undefined
+      ...(enrichFiveHour
         ? {
             fiveHourMax: batchRoom.fiveHourMax,
             weeklyEquivalentLeft: clampedShare * batchRoom.fiveHourMax,

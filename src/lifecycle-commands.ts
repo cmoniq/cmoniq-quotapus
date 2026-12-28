@@ -27,6 +27,7 @@ import {
   quotapusPushFunction,
 } from "./skills.js"
 import { readKey } from "./subscription-keys.js"
+import type { ScheduleCommandRunner } from "./sync-quota-install.js"
 import { readQuotapusTelemetryStatus } from "./telemetry.js"
 
 /** Inputs for `runInit`. */
@@ -203,7 +204,11 @@ export function runUpdate(options: UpdateOptions): UpdateOutcome {
 }
 
 /** Inspect quotapus config, subscription secret resolution, and tools-registry state. */
-export function runDoctor(options: { readonly configPath: string; readonly env?: NodeJS.ProcessEnv }): DoctorResult {
+export function runDoctor(options: {
+  readonly configPath: string
+  readonly env?: NodeJS.ProcessEnv
+  readonly runCmd?: ScheduleCommandRunner
+}): DoctorResult {
   const env = options.env ?? process.env
   const registryPath = cmoniqToolsPath(env)
   const checks: DoctorCheck[] = []
@@ -270,7 +275,13 @@ export function runDoctor(options: { readonly configPath: string; readonly env?:
 
   checks.push(checkSkillsDoctor(options.configPath, env))
   const stateDir = loaded.ok ? (loaded.config.stateDir ?? defaultQuotapusStateDir(env)) : defaultQuotapusStateDir(env)
-  checks.push(checkQuotaFreshnessDoctor({ stateDir, env }))
+  checks.push(
+    checkQuotaFreshnessDoctor({
+      stateDir,
+      env,
+      ...(options.runCmd ? { runCmd: options.runCmd } : {}),
+    }),
+  )
   checks.push(checkRizzstructionsDoctor({ env, registryPath }))
 
   return {

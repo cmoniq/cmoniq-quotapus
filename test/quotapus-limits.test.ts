@@ -18,6 +18,8 @@ import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { join } from "node:path"
 import { describe, it } from "node:test"
+import type { LimitsAnswer } from "../src/limits.js"
+import { renderLimits } from "../src/limits-report.js"
 import { buildConfigFor, call, KEY, scratch, startServer } from "./helpers.js"
 import { StandInProvider } from "./stand-in-minimax.js"
 
@@ -386,6 +388,270 @@ describe("the room left in the subscriptions", () => {
       child.kill("SIGTERM")
       await closed
       await standIn.stop()
+    }
+  })
+
+  it("populates readAt, known-window shareLeft, and unknown-window reason on partial provider payloads (SRQ-QTP-008)", async () => {
+    const standIn = new StandInProvider()
+    const address = await standIn.start()
+    const reset5h = Date.now() + 2 * 60 * 60 * 1000
+    standIn.tokenPlan = {
+      model_remains: [
+        {
+          model_name: "general",
+          current_interval_remaining_percent: 45,
+          end_time: reset5h,
+          // Weekly window intentionally omits remaining percent so it becomes unknown with a reason.
+        },
+      ],
+      base_resp: { status_code: 0, status_msg: "success" },
+    }
+    const { server, port } = await startServer(buildConfigFor(address), {
+      subscriptionKey: () => KEY,
+    })
+
+    try {
+      const answer = await call(port, undefined, "/limits")
+      assert.equal(answer.status, 200)
+      assert.equal(typeof answer.body.readAt, "string")
+      assert.ok(answer.body.readAt.trim().length > 0)
+
+      const minimax = answer.body.subscriptions.find((entry: any) => entry.id === "minimax")
+      assert.equal(minimax.state, "known")
+      const w5h = minimax.windows.find((w: any) => w.window === "5h")
+      assert.equal(w5h.state, "known")
+      assert.equal(w5h.shareLeft, 0.45)
+      const wWeek = minimax.windows.find((w: any) => w.window === "week")
+      assert.equal(wWeek.state, "unknown")
+      assert.equal(typeof wWeek.reason, "string")
+      assert.ok(wWeek.reason.trim().length > 0)
+
+      const rendered = renderLimits(answer.body)
+      assert.match(rendered, new RegExp(`read at ${answer.body.readAt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))
+      assert.match(rendered, /general 5h: 45% left, resets at /)
+      assert.match(rendered, /general week: unknown — the answer names no share/)
+      assert.doesNotMatch(rendered, /an unknown moment|\? left|no reason/)
+    } finally {
+      await server.close()
+      await standIn.stop()
+    }
+  })
+
+  it("renders valid limits reports with explicit readAt, known shares, and unknown reasons (SRQ-QTP-008)", () => {
+    const valid: LimitsAnswer = {
+      readAt: "2026-12-27T20:00:00.000Z",
+      subscriptions: [
+        {
+          id: "minimax",
+          label: "MiniMax",
+          state: "known",
+          source: "minimax-api",
+          windows: [
+            {
+              id: "general:5h",
+              model: "general",
+              window: "5h",
+              state: "known",
+              shareLeft: 0.6,
+              resetAt: "2026-12-27T23:00:00.000Z",
+              readAt: "2026-12-27T20:00:00.000Z",
+            },
+            {
+              id: "general:week",
+              model: "general",
+              window: "week",
+              state: "known",
+              shareLeft: 1,
+              readAt: "2026-12-27T20:00:00.000Z",
+            },
+            {
+              id: "video:week",
+              model: "video",
+              window: "week",
+              state: "unknown",
+              reason: "the answer names no share that is left for the window",
+              readAt: "2026-12-27T20:00:00.000Z",
+            },
+          ],
+        },
+        {
+          id: "claude",
+          label: "Claude",
+          state: "unknown",
+          reason: "no quota snapshot has been reported yet",
+          windows: [],
+        },
+      ],
+    }
+
+    const rendered = renderLimits(valid)
+    assert.match(rendered, /read at 2026-12-27T20:00:00\.000Z/)
+    assert.match(rendered, /general 5h: 60% left, resets at 2026-12-27T23:00:00\.000Z/)
+    assert.match(rendered, /general week: 100% left, window idle/)
+    assert.match(rendered, /video week: unknown — the answer names no share that is left for the window/)
+    assert.match(rendered, /Claude \(claude\): unknown/)
+    assert.match(rendered, /no quota snapshot has been reported yet/)
+    assert.doesNotMatch(rendered, /an unknown moment|\? left|no reason/)
+  })
+
+  it("refuses malformed limits payloads in renderLimits instead of falling back to placeholders (SRQ-QTP-008)", () => {
+    const validWindow = {
+      id: "general:5h",
+      model: "general",
+      window: "5h",
+      state: "known",
+      shareLeft: 0.5,
+      resetAt: "2026-12-27T23:00:00.000Z",
+      readAt: "2026-12-27T20:00:00.000Z",
+    }
+
+    assert.throws(() => renderLimits(null), /JSON object|object/i)
+    assert.throws(() => renderLimits({ subscriptions: [] }), /readAt/)
+    assert.throws(() => renderLimits({ readAt: "   ", subscriptions: [] }), /readAt/)
+    assert.throws(() => renderLimits({ readAt: "2026-12-27T20:00:00.000Z" }), /subscriptions/)
+
+    assert.throws(
+      () =>
+        renderLimits({
+          readAt: "2026-12-27T20:00:00.000Z",
+          subscriptions: [
+            {
+              id: "minimax",
+              label: "MiniMax",
+              state: "known",
+              windows: [{ ...validWindow, shareLeft: undefined }],
+            },
+          ],
+        }),
+      /shareLeft/,
+    )
+
+    assert.throws(
+      () =>
+        renderLimits({
+          readAt: "2026-12-27T20:00:00.000Z",
+          subscriptions: [
+            {
+              id: "minimax",
+              label: "MiniMax",
+              state: "known",
+              windows: [{ ...validWindow, shareLeft: Number.NaN }],
+            },
+          ],
+        }),
+      /shareLeft/,
+    )
+
+    assert.throws(
+      () =>
+        renderLimits({
+          readAt: "2026-12-27T20:00:00.000Z",
+          subscriptions: [
+            {
+              id: "minimax",
+              label: "MiniMax",
+              state: "known",
+              windows: [
+                {
+                  id: "general:week",
+                  model: "general",
+                  window: "week",
+                  state: "unknown",
+                  readAt: "2026-12-27T20:00:00.000Z",
+                },
+              ],
+            },
+          ],
+        }),
+      /reason/,
+    )
+
+    assert.throws(
+      () =>
+        renderLimits({
+          readAt: "2026-12-27T20:00:00.000Z",
+          subscriptions: [
+            {
+              id: "claude",
+              label: "Claude",
+              state: "unknown",
+              reason: "   ",
+              windows: [],
+            },
+          ],
+        }),
+      /reason/,
+    )
+  })
+
+  it("refuses incomplete server /limits payloads cleanly on the CLI without printing placeholders (SRQ-QTP-008)", async () => {
+    const cases: readonly { readonly name: string; readonly body: unknown; readonly expectedField: RegExp }[] = [
+      {
+        name: "missing readAt",
+        body: { subscriptions: [] },
+        expectedField: /readAt/,
+      },
+      {
+        name: "known window missing shareLeft",
+        body: {
+          readAt: "2026-12-27T20:00:00.000Z",
+          subscriptions: [
+            {
+              id: "minimax",
+              label: "MiniMax",
+              state: "known",
+              windows: [{ model: "general", window: "5h", state: "known" }],
+            },
+          ],
+        },
+        expectedField: /shareLeft/,
+      },
+      {
+        name: "unknown window missing reason",
+        body: {
+          readAt: "2026-12-27T20:00:00.000Z",
+          subscriptions: [
+            {
+              id: "minimax",
+              label: "MiniMax",
+              state: "known",
+              windows: [{ model: "general", window: "5h", state: "unknown" }],
+            },
+          ],
+        },
+        expectedField: /reason/,
+      },
+    ]
+
+    let currentPayload: unknown = { subscriptions: [] }
+    const badServer = createServer((req, res) => {
+      if (req.url === "/limits") {
+        res.writeHead(200, { "content-type": "application/json" })
+        res.end(JSON.stringify(currentPayload))
+        return
+      }
+      res.writeHead(404)
+      res.end()
+    })
+    await new Promise<void>((resolvePromise) => badServer.listen(0, "127.0.0.1", () => resolvePromise()))
+    const badPort = (badServer.address() as AddressInfo).port
+    const configPath = join(scratch, "bad-limits-server.json")
+    writeFileSync(configPath, configOf(badPort, "http://127.0.0.1:1/v1"))
+
+    try {
+      for (const testCase of cases) {
+        currentPayload = testCase.body
+        for (const extraArgs of [[], ["--json"]]) {
+          const shown = await runCli(["limits", "--config", configPath, ...extraArgs])
+          assert.equal(shown.status, 1, `expected exit 1 for ${testCase.name} (${extraArgs.join(" ") || "text"}), got stderr: ${shown.stderr}`)
+          assert.match(shown.stderr, /^ERROR:/m, `expected ERROR diagnostic for ${testCase.name}`)
+          assert.match(shown.stderr, testCase.expectedField, `expected ${testCase.expectedField} in stderr for ${testCase.name}`)
+          assert.equal(shown.stdout.trim(), "", `expected empty stdout on malformed payload for ${testCase.name}`)
+        }
+      }
+    } finally {
+      badServer.closeAllConnections()
+      await new Promise<void>((resolvePromise) => badServer.close(() => resolvePromise()))
     }
   })
 })

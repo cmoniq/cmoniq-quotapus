@@ -76,20 +76,24 @@ export {
 export { createScheduleRouteHandler } from "./schedule-routes.js"
 export type { ScheduleRoutesOptions } from "./schedule-routes.js"
 export {
+  REMOTE_ENV_FILENAME,
   REMOTE_REQUEST_TIMEOUT_MS,
   buildQuotapusHeaders,
+  readRemoteEnvConfig,
   requestQuotapusJson,
   resolveRemoteTarget,
 } from "./remote-client.js"
-export type { RemoteJsonReply, RemoteTargetResult } from "./remote-client.js"
+export type { RemoteEnvConfig, RemoteJsonReply, RemoteTargetResult } from "./remote-client.js"
 export {
   DEFAULT_EXTENSION_PACKAGE,
+  LEGACY_EXTENSION_PACKAGE,
   loadQuotapusExtension,
 } from "./extension.js"
 export type {
   QuotapusExtension,
   QuotapusExtensionContext,
   QuotapusExtensionFactory,
+  QuotapusExtensionLoadOptions,
 } from "./extension.js"
 export { createSecretReader, SecretError } from "./secrets.js"
 export type { SecretReader } from "./secrets.js"
@@ -149,28 +153,34 @@ export {
   MIN_SYNC_INTERVAL_MINUTES,
   QUOTAPUS_CLAUDE_STATUSLINE_COMMAND,
   SYSTEMD_SYNC_UNIT_NAME,
+  SYSTEMD_TIMER_ON_ACTIVE_MINUTES,
+  SYSTEMD_TIMER_ON_BOOT_MINUTES,
   claudeSettingsPath,
   defaultRemoteEnvPath,
   detectConfiguredRemoteUrl,
   detectQuotaCollectorBinaries,
   inspectSyncQuotaSetup,
-  installSyncQuotaSchedule,
+  inspectSystemdSyncTimer,
   isExecutableAvailable,
+  installSyncQuotaSchedule,
   readClaudeStatusLineState,
   renderLaunchdSyncPlist,
   renderSystemdSyncService,
   renderSystemdSyncTimer,
+  runScheduleCommand,
   uninstallSyncQuotaSchedule,
 } from "./sync-quota-install.js"
 export type {
   ConfiguredRemoteGateway,
   DetectedCollectorBinary,
   InstallSyncQuotaOptions,
+  ScheduleCommandResult,
   ScheduleCommandRunner,
   SyncQuotaInstallOutcome,
   SyncQuotaInstallResult,
   SyncQuotaSetupInspection,
   SyncQuotaUninstallResult,
+  SystemdTimerState,
 } from "./sync-quota-install.js"
 export {
   QUOTA_FRESHNESS_MAX_AGE_MS,

@@ -10,7 +10,7 @@
 <p align="center"><strong>Stop wasting paid AI subscription room before the reset — track every 5-hour and weekly window live, govern every tool's model calls through one local gateway, and schedule unused room with Pro (coming soon).</strong></p>
 
 <p align="center">
-  <img src="./assets/badges.svg" alt="Apache-2.0 · Node.js >= 22 · Loopback Only · lockodile Keys" width="602" />
+  <img src="./assets/badges.svg" alt="Apache-2.0 · Node.js >= 22.19 · Loopback Only · lockodile Keys" width="624" />
 </p>
 
 <p align="center">
@@ -102,7 +102,7 @@ tracehound summary --program quotapus --json
 
 ## Get Started
 
-Requires **Node.js >= 22**.
+Requires **Node.js >= 22.19**.
 
 ```bash
 npm install -g @cmoniq/cmoniq-quotapus                          # 1. Install quotapus globally
@@ -121,7 +121,7 @@ quotapus limits --json                                          # 5. Inspect liv
 | :--- | :--- |
 | `quotapus serve [--config <path>]` | Run the loopback HTTP gateway (`127.0.0.1`) with live config hot-reload |
 | `quotapus check [--config <path>]` | Verify config schema and subscription key resolution before starting |
-| `quotapus limits [--config <path>] [--history] [--subscription <id>] [--since <iso>] [--until <iso>] [--limit <n>] [--json]` | Query live 5-hour and weekly subscription room (including `weeklyEquivalentLeft` on tracked `5h` windows and a compact `Recommended now:` summary) and resets, or recorded JSONL quota history (`--history`), from the local or remote (`QUOTAPUS_REMOTE_URL`) gateway |
+| `quotapus limits [--config <path>] [--history] [--subscription <id>] [--since <iso>] [--until <iso>] [--limit <n>] [--json]` | Query live 5-hour and weekly subscription room (including `weeklyEquivalentLeft` on tracked `5h` windows and a compact `Recommended now:` summary) and resets, or recorded JSONL quota history (`--history`), from the local or remote (`QUOTAPUS_REMOTE_URL` or `~/.config/quotapus/remote.env`) gateway |
 | `quotapus advise [dismiss] [--config <path>] [--subscription <id>] [--all-pools] [--json]` | Recommend which coding subscription pool to use right now for manual tasks, mirror advice to local `rizzstructions` for in-chat switch nudges, and snooze or clear nudges with `quotapus advise dismiss` |
 | `quotapus unreserved <subcommand> [...]` | Manage one-off unreserved calendar windows (`add`, `list`, `remove` with `--start`, `--end`, `--reason`, `--priority`) that bypass developer reserves with `1.05x` whole-task quota protection |
 | `quotapus sync-activity [--machine <id>] [--subscription <id>] [--json]` | Push hour-truncated local OpenCode/Claude active hours to a remote `quotapus` server for multi-machine developer-activity union (`PRQ-BRD-003` safe — timestamps only) |
@@ -131,7 +131,7 @@ quotapus limits --json                                          # 5. Inspect liv
 | `quotapus doctor [--config <path>] [--json]` | Verify config validity, key resolution, the `tools.quotapus` registry entry, and the bundled skills |
 | `quotapus uninstall [--config <path>] [--purge] [--json]` | Remove the bundled skills and unregister `tools.quotapus` from `cmoniq-tools.json` (add `--purge` to also delete `config.json`) |
 | `quotapus version` / `help` | Print package version or per-level CLI usage |
-| `POST /v1/chat/completions` · `GET /v1/models` · `GET /limits` · `GET /v1/advise` · `POST/DELETE /v1/advise/dismiss` · `GET/PUT /v1/limits/:subscription` · `GET /v1/limits/history` · `GET /health` · `/v1/unreserved-windows` · `/v1/activity` | OpenAI-compatible gateway, live model list, unified multi-provider quota report, manual subscription advisor & nudge dismissals, snapshot ingest & JSONL history query, health check, unreserved windows, and multi-machine activity sync (bearer auth required whenever bound non-loopback) |
+| `POST /v1/chat/completions` · `GET /v1/models` · `GET /limits` · `GET /v1/advise` · `POST/DELETE /v1/advise/dismiss` · `GET/PUT /v1/limits/:subscription` · `GET /v1/limits/history` · `GET /health` · `/v1/unreserved-windows` · `/v1/activity` | OpenAI-compatible gateway, live model list, unified multi-provider quota report, manual subscription advisor & nudge dismissals, snapshot ingest & JSONL history query, health check, unreserved windows, and multi-machine activity sync (a non-loopback bind is refused without a bearer token of >= 16 characters) |
 
 ## Free Core vs. quotapus Pro
 

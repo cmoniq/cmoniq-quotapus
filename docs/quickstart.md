@@ -25,7 +25,7 @@ When helper scripts and engineering tools hold their own provider keys and call 
 
 ## 5-Minute Install
 
-Requires **Node.js >= 22**.
+Requires **Node.js >= 22.19**.
 
 ```bash
 # 1. Install globally and initialize starter config, registry entry, and bundled skills

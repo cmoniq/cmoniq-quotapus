@@ -1,17 +1,19 @@
-# @cmoniq/cmoniq-quotapus
+<!-- generated: public-kit.llms-header -->
+# quotapus (@cmoniq/cmoniq-quotapus)
 
 > Stop wasting paid AI subscription room before the reset — track every 5-hour and weekly window live, govern every tool's model calls through one local gateway, and schedule unused room with Pro (coming soon).
 
-Local loopback (`127.0.0.1`) OpenAI-compatible gateway and subscription-room reporter for AI coding tools outside of agent sessions. Resolves subscription keys via `@cmoniq/cmoniq-lockodile` so callers never hold raw secrets, hot-reloads allowed models from JSON config, logs structured per-call outcomes via `@cmoniq/cmoniq-logging`, and supports an optional extension seam for quotapus Pro room-plan scheduling.
+Use every drop of your AI subscription room.
 
-## Documentation
-- [README](README.md): Overview, capabilities at a glance, quick start, Free Core vs. Pro overview, and Cmoniq companions.
-- [Quickstart](docs/quickstart.md): 5-minute install, sample config, copy-paste agent setup prompt, core HTTP/CLI recipes, and clean uninstall.
-- [Technical Reference](docs/reference.md): Complete CLI commands and flags, HTTP routes (`/v1/chat/completions`, `/v1/models`, `/limits`, `/v1/advise`, `/v1/advise/dismiss`, `/v1/limits/:subscription`, `/v1/limits/history`, `/v1/unreserved-windows`, `/v1/activity`, `/health`), optional non-loopback auth (`QUOTAPUS_API_TOKEN`), hot-reloading JSON config, lockodile secret schemes, `systemd --user` setup, extension seam, and structured logs.
+## Entry points
+- [README](README.md): Overview, highlights, quick start, and companions.
+- [Quickstart guide](docs/quickstart.md): 5-minute install, copy-paste agent prompt, config setup, checking subscription room live, routing tool calls, and clean uninstall
+- [Technical reference](docs/reference.md): Complete CLI commands and flags, HTTP routes (/v1/chat/completions, /v1/models, /limits, /health), hot-reloading JSON config, lockodile secret references, extension seam, and structured logs
+<!-- /generated -->
 - [Install skill](skills/install-quotapus/SKILL.md): Self-contained bootstrap procedure for install, `init`, `doctor`, `update`, and `uninstall`.
 - [Architecture diagram spec](assets/architecture.json): Machine-readable before-and-after gateway comparison (scattered keys and blind limits vs. one governed loopback gateway with `lockodile` keys and live room).
 
-## Core Commands
+## Agent CLI commands
 - `quotapus init [--config <path>] [--yes] [--force] [--json]`
 - `quotapus update [--config <path>] [--json]`
 - `quotapus doctor [--config <path>] [--json]`
@@ -28,3 +30,9 @@ Local loopback (`127.0.0.1`) OpenAI-compatible gateway and subscription-room rep
 - `quotapus feedback [--rating 1-5] [--category <cat>] [--summary <text>] [--origin human|agent_assisted] [--dry-run|--send] [--json]`
 - `quotapus version`
 - `quotapus help`
+
+<!-- generated: public-kit.llms-companions -->
+## Works with
+- [rizzstructions](https://github.com/cmoniq/cmoniq-rizzstructions): Route model-assisted target identification through quotapus's local gateway and push dismissible in-chat subscription-switch nudges into rizzstructions.
+- [tracehound](https://github.com/cmoniq/cmoniq-tracehound): Inspect every quotapus call outcome, refusal, and config reload archive read-only alongside sibling tools in one timeline.
+<!-- /generated -->

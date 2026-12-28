@@ -15,12 +15,16 @@ import { describe, it } from "node:test"
 import {
   QUOTAPUS_CLAUDE_STATUSLINE_COMMAND,
   QuotapusServer,
+  SYSTEMD_TIMER_ON_ACTIVE_MINUTES,
+  SYSTEMD_TIMER_ON_BOOT_MINUTES,
   checkQuotaFreshnessDoctor,
   checkRizzstructionsDoctor,
   createScheduleRouteHandler,
   inspectSyncQuotaSetup,
+  inspectSystemdSyncTimer,
   installSyncQuotaSchedule,
   recordQuotaSnapshot,
+  renderSystemdSyncTimer,
   runUninstall,
   uninstallSyncQuotaSchedule,
 } from "../src/index.js"
@@ -210,11 +214,15 @@ describe("SRQ-QTP-026: turnkey workstation quota freshness and doctor checks", (
       assert.equal(linuxInstall.result.activated, true)
       assert.equal(linuxInstall.result.envFile, remoteEnvPath)
       const [servicePath, timerPath] = linuxInstall.result.filesWritten
+      const timerText = readFileSync(timerPath!, "utf8")
       assert.match(readFileSync(servicePath!, "utf8"), /ExecStart=\/usr\/bin\/node \/opt\/quotapus\/cli\.js sync-quota/)
       assert.match(readFileSync(servicePath!, "utf8"), /EnvironmentFile=-/)
-      assert.match(readFileSync(timerPath!, "utf8"), /OnUnitActiveSec=15min/)
+      assert.match(timerText, new RegExp(`OnBootSec=${SYSTEMD_TIMER_ON_BOOT_MINUTES}min`))
+      assert.match(timerText, new RegExp(`OnActiveSec=${SYSTEMD_TIMER_ON_ACTIVE_MINUTES}min`))
+      assert.match(timerText, /OnUnitActiveSec=15min/)
       assert.equal(inspectSyncQuotaSetup(env, "linux").scheduleInstalled, true)
       assert.ok(linuxCalls.some((c) => c.includes("enable --now quotapus-sync-quota.timer")))
+      assert.ok(linuxCalls.some((c) => c.includes("restart quotapus-sync-quota.timer")))
 
       const linuxRemoved = uninstallSyncQuotaSchedule({ platform: "linux", env, runCmd: OK_CMD })
       assert.equal(linuxRemoved.filesRemoved.length, 2)
@@ -280,9 +288,19 @@ describe("SRQ-QTP-026: turnkey workstation quota freshness and doctor checks", (
       assert.equal(afterCli.statusLine, undefined)
 
       installSyncQuotaSchedule({ yes: true, claudeStatusLine: true, platform: "linux", env, runCmd: OK_CMD })
-      const fullUninstall = runUninstall({ configPath, env })
+      const uninstallCmds: string[] = []
+      const fullUninstall = runUninstall({
+        configPath,
+        env,
+        runCmd: (cmd, args) => {
+          uninstallCmds.push(`${cmd} ${args.join(" ")}`)
+          return { status: 0, stderr: "" }
+        },
+      })
       assert.equal(fullUninstall.scheduleRemoved.length, 2)
       assert.equal(fullUninstall.claudeStatusLineRemoved, true)
+      assert.ok(uninstallCmds.some((c) => c.includes("disable --now quotapus-sync-quota.timer")))
+      assert.ok(uninstallCmds.some((c) => c.includes("daemon-reload")))
       assert.equal((JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>).statusLine, undefined)
 
       // Custom user statusLine is never overwritten by install and never removed by uninstall.
@@ -291,9 +309,28 @@ describe("SRQ-QTP-026: turnkey workstation quota freshness and doctor checks", (
       const refusedCustom = installSyncQuotaSchedule({ yes: true, claudeStatusLine: true, platform: "linux", env, runCmd: OK_CMD })
       assert.equal(refusedCustom.ok, false)
       assert.equal(readFileSync(settingsPath, "utf8"), customRaw)
-      const safeUninstall = runUninstall({ configPath, env })
+      const safeUninstall = runUninstall({ configPath, env, runCmd: OK_CMD })
       assert.equal(safeUninstall.claudeStatusLineRemoved, false)
       assert.equal(readFileSync(settingsPath, "utf8"), customRaw)
+
+      // Default command runner passes options.env (isolated PATH) rather than host process.env.
+      const sentinelBin = join(tempDir, "sentinel-bin")
+      const sentinelLog = join(tempDir, "sentinel-systemctl.log")
+      mkdirSync(sentinelBin, { recursive: true })
+      const fakeSystemctl = join(sentinelBin, "systemctl")
+      writeFileSync(
+        fakeSystemctl,
+        `#!${process.execPath}\nconst fs = require("node:fs"); fs.appendFileSync(${JSON.stringify(sentinelLog)}, process.argv.slice(2).join(" ") + "\\n");\n`,
+        "utf8",
+      )
+      chmodSync(fakeSystemctl, 0o755)
+      const envWithSentinel: NodeJS.ProcessEnv = { ...env, PATH: sentinelBin }
+      installSyncQuotaSchedule({ yes: true, platform: "linux", env: envWithSentinel, runCmd: OK_CMD })
+      const isolatedUninstall = uninstallSyncQuotaSchedule({ platform: "linux", env: envWithSentinel })
+      assert.equal(isolatedUninstall.filesRemoved.length, 2)
+      const recordedCalls = readFileSync(sentinelLog, "utf8")
+      assert.match(recordedCalls, /--user disable --now quotapus-sync-quota\.timer/)
+      assert.match(recordedCalls, /--user daemon-reload/)
     } finally {
       rmSync(tempDir, { recursive: true, force: true })
     }
@@ -345,6 +382,83 @@ describe("SRQ-QTP-026: turnkey workstation quota freshness and doctor checks", (
       assert.equal(viaRemoteEnv.detail.includes("do-not-leak-marker"), false)
       assert.equal(viaRemoteEnv.remediation, "quotapus sync-quota install --yes")
 
+      // Installed Linux systemd timer is verified for active/sub-state & enabled state even in remote mode.
+      installSyncQuotaSchedule({ yes: true, platform: "linux", env, runCmd: OK_CMD })
+      const timerActive = checkQuotaFreshnessDoctor({
+        stateDir,
+        env: { ...env, PATH: fakeBin },
+        now,
+        platform: "linux",
+        runCmd: (_cmd, args) => ({
+          status: 0,
+          stdout: args.includes("show") ? "ActiveState=active\nSubState=waiting" : "enabled",
+          stderr: "",
+        }),
+      })
+      assert.equal(timerActive.ok, true)
+      assert.match(timerActive.detail, /periodic sync timer active/)
+      assert.equal(timerActive.remediation, undefined)
+
+      const timerElapsed = checkQuotaFreshnessDoctor({
+        stateDir,
+        env: { ...env, PATH: fakeBin },
+        now,
+        platform: "linux",
+        runCmd: (_cmd, args) => ({
+          status: 0,
+          stdout: args.includes("show") ? "ActiveState=active\nSubState=elapsed" : "enabled",
+          stderr: "",
+        }),
+      })
+      assert.equal(timerElapsed.ok, false)
+      assert.match(timerElapsed.detail, /active \(elapsed\)/)
+      assert.equal(
+        timerElapsed.remediation,
+        "quotapus sync-quota install --yes && systemctl --user start quotapus-sync-quota.service",
+      )
+
+      const timerInactiveDisabled = checkQuotaFreshnessDoctor({
+        stateDir,
+        env: { ...env, PATH: fakeBin },
+        now,
+        platform: "linux",
+        runCmd: (_cmd, args) =>
+          args.includes("show")
+            ? { status: 0, stdout: "ActiveState=inactive\nSubState=dead", stderr: "" }
+            : { status: 1, stdout: "disabled", stderr: "" },
+      })
+      assert.equal(timerInactiveDisabled.ok, false)
+      assert.match(timerInactiveDisabled.detail, /inactive and disabled/)
+      assert.match(
+        timerInactiveDisabled.remediation ?? "",
+        /systemctl --user enable --now quotapus-sync-quota\.timer && quotapus sync-quota/,
+      )
+
+      const timerActiveDisabled = checkQuotaFreshnessDoctor({
+        stateDir,
+        env: { ...env, PATH: fakeBin },
+        now,
+        platform: "linux",
+        runCmd: (_cmd, args) =>
+          args.includes("show")
+            ? { status: 0, stdout: "ActiveState=active\nSubState=waiting", stderr: "" }
+            : { status: 1, stdout: "disabled", stderr: "" },
+      })
+      assert.equal(timerActiveDisabled.ok, false)
+      assert.match(timerActiveDisabled.detail, /active but disabled/)
+      assert.equal(timerActiveDisabled.remediation, "systemctl --user enable quotapus-sync-quota.timer")
+
+      const timerUnreachableBus = checkQuotaFreshnessDoctor({
+        stateDir,
+        env: { ...env, PATH: fakeBin },
+        now,
+        platform: "linux",
+        runCmd: () => ({ status: 1, stdout: "", stderr: "Failed to connect to bus: No medium found" }),
+      })
+      assert.equal(timerUnreachableBus.ok, true)
+      assert.match(timerUnreachableBus.detail, /periodic sync installed/)
+      uninstallSyncQuotaSchedule({ platform: "linux", env, runCmd: OK_CMD })
+
       const viaEnvVar = checkQuotaFreshnessDoctor({
         stateDir,
         env: {
@@ -380,6 +494,27 @@ describe("SRQ-QTP-026: turnkey workstation quota freshness and doctor checks", (
       assert.match(mixed.detail, /fresh snapshots: claude/)
       assert.match(mixed.detail, /stale: google/)
 
+      // Even when local snapshots are currently fresh, an elapsed systemd timer fails doctor with remediation.
+      installSyncQuotaSchedule({ yes: true, platform: "linux", env, runCmd: OK_CMD })
+      const freshButElapsed = checkQuotaFreshnessDoctor({
+        stateDir,
+        env,
+        now,
+        platform: "linux",
+        runCmd: (_cmd, args) => ({
+          status: 0,
+          stdout: args.includes("show") ? "ActiveState=active\nSubState=elapsed" : "enabled",
+          stderr: "",
+        }),
+      })
+      assert.equal(freshButElapsed.ok, false)
+      assert.match(freshButElapsed.detail, /active \(elapsed\)/)
+      assert.equal(
+        freshButElapsed.remediation,
+        "quotapus sync-quota install --yes && systemctl --user start quotapus-sync-quota.service",
+      )
+      uninstallSyncQuotaSchedule({ platform: "linux", env, runCmd: OK_CMD })
+
       assert.match(checkRizzstructionsDoctor({ env, registryPath }).detail, /not installed/)
 
       mkdirSync(join(env.XDG_CONFIG_HOME!, "cmoniq"), { recursive: true })
@@ -395,5 +530,100 @@ describe("SRQ-QTP-026: turnkey workstation quota freshness and doctor checks", (
     } finally {
       rmSync(tempDir, { recursive: true, force: true })
     }
+  })
+
+  it("renders OnActiveSec= in systemd timer and detects SubState=elapsed in inspectSystemdSyncTimer", () => {
+    const rendered = renderSystemdSyncTimer(10)
+    assert.match(rendered, new RegExp(`^OnBootSec=${SYSTEMD_TIMER_ON_BOOT_MINUTES}min$`, "m"))
+    assert.match(rendered, new RegExp(`^OnActiveSec=${SYSTEMD_TIMER_ON_ACTIVE_MINUTES}min$`, "m"))
+    assert.match(rendered, /^OnUnitActiveSec=10min$/m)
+
+    const recordedCalls: Array<readonly string[]> = []
+    assert.equal(
+      inspectSystemdSyncTimer({}, (_cmd, args) => {
+        recordedCalls.push(args)
+        return {
+          status: 0,
+          stdout: args.includes("show") ? "ActiveState=active\nSubState=waiting" : "enabled",
+          stderr: "",
+        }
+      }),
+      "active",
+    )
+    assert.deepEqual(recordedCalls[0], [
+      "--user",
+      "show",
+      "-p",
+      "ActiveState",
+      "-p",
+      "SubState",
+      "quotapus-sync-quota.timer",
+    ])
+    assert.deepEqual(recordedCalls[1], ["--user", "is-enabled", "quotapus-sync-quota.timer"])
+
+    assert.equal(
+      inspectSystemdSyncTimer({}, (_cmd, args) => ({
+        status: 0,
+        stdout: args.includes("show") ? "ActiveState=active\nSubState=running" : "enabled",
+        stderr: "",
+      })),
+      "active",
+    )
+    assert.equal(
+      inspectSystemdSyncTimer({}, (_cmd, args) => ({
+        status: 0,
+        stdout: args.includes("show") ? "ActiveState=active\nSubState=elapsed" : "enabled",
+        stderr: "",
+      })),
+      "elapsed",
+    )
+    assert.equal(
+      inspectSystemdSyncTimer({}, (_cmd, args) => ({
+        status: args.includes("show") ? 0 : 1,
+        stdout: args.includes("show") ? "ActiveState=active\nSubState=elapsed" : "disabled",
+        stderr: "",
+      })),
+      "elapsed",
+    )
+    assert.equal(
+      inspectSystemdSyncTimer({}, (_cmd, args) => ({
+        status: args.includes("show") ? 0 : 1,
+        stdout: args.includes("show") ? "ActiveState=active\nSubState=waiting" : "disabled",
+        stderr: "",
+      })),
+      "disabled",
+    )
+    assert.equal(
+      inspectSystemdSyncTimer({}, (_cmd, args) => ({
+        status: 0,
+        stdout: args.includes("show") ? "ActiveState=inactive\nSubState=dead" : "enabled",
+        stderr: "",
+      })),
+      "inactive",
+    )
+    assert.equal(
+      inspectSystemdSyncTimer({}, (_cmd, args) => ({
+        status: args.includes("show") ? 0 : 1,
+        stdout: args.includes("show") ? "ActiveState=inactive\nSubState=dead" : "disabled",
+        stderr: "",
+      })),
+      "inactive-disabled",
+    )
+    assert.equal(
+      inspectSystemdSyncTimer({}, () => ({
+        status: 1,
+        stdout: "",
+        stderr: "Failed to connect to bus: No medium found",
+      })),
+      "unverified",
+    )
+    assert.equal(
+      inspectSystemdSyncTimer({}, () => ({
+        status: 0,
+        stdout: "",
+        stderr: "",
+      })),
+      "unverified",
+    )
   })
 })
