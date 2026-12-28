@@ -7,7 +7,7 @@
   </picture>
 </p>
 
-<p align="center"><strong>Stop wasting paid AI subscription room before the reset — track every 5-hour and weekly window live, govern every tool's model calls through one local gateway, and schedule unused room with Pro (coming soon).</strong></p>
+<p align="center"><strong>See how much of your AI subscription(s) is left in every 5-hour and weekly window, and send the model calls of all your tools through one local gateway. Pro (coming soon) plans work into the room that is left.</strong></p>
 
 <p align="center">
   <img src="./assets/badges.svg" alt="Apache-2.0 · Node.js >= 22.19 · Loopback Only · lockodile Keys" width="624" />
@@ -67,12 +67,12 @@ WITH quotapus — one governed local gateway with live subscription room:
 <!-- generated: public-kit.readme-companions -->
 ## Better with Cmoniq
 
-quotapus runs on its own. Each tool below adds a gain when it runs next to it.
+quotapus works alone. Each tool below adds a gain when used together with quotapus.
 
 <details>
-<summary><img src="./assets/companions/rizzstructions.svg" alt="" width="20" height="20" align="absmiddle" />&nbsp; <strong>+ rizzstructions</strong> — Route model-assisted target identification through quotapus's local gateway and push dismissible in-chat subscription-switch nudges into rizzstructions.</summary>
+<summary><img src="./assets/companions/rizzstructions.svg" alt="" width="20" height="20" align="absmiddle" />&nbsp; <strong>+ rizzstructions</strong> — Your agent tells you in the chat when another of your subscriptions is the better choice right now.</summary>
 
-rizzstructions sends optional target identification requests to quotapus over loopback HTTP using only allowed models, while quotapus pushes ranked subscription advice and active dismissals to rizzstructions (POST /state, scope: machine, namespace: quota-advice) for low-noise in-chat switch nudges across all supported IDEs.
+quotapus ranks your subscriptions by the room that is left. rizzstructions shows the advice in the chat, and stays silent once you dismiss the advice.
 
 ```bash
 npm install -g @cmoniq/cmoniq-rizzstructions
@@ -84,9 +84,9 @@ rizzstructions init --yes
 </details>
 
 <details>
-<summary><img src="./assets/companions/tracehound.svg" alt="" width="20" height="20" align="absmiddle" />&nbsp; <strong>+ tracehound</strong> — Inspect every quotapus call outcome, refusal, and config reload archive read-only alongside sibling tools in one timeline.</summary>
+<summary><img src="./assets/companions/tracehound.svg" alt="" width="20" height="20" align="absmiddle" />&nbsp; <strong>+ tracehound</strong> — See every model call: which tool made the call, how long the call took and why a call was refused.</summary>
 
-quotapus writes structured cmon-logging archives (quotapus.call.answered, quotapus.call.refused, quotapus.call.failed) with caller, model, tokens, status, reason, and duration so tracehound can inspect usage and failures without reading keys.
+quotapus logs every model call with the caller, the model, the duration and the reason of a refusal. tracehound reads the log and never sees your keys.
 
 ```bash
 npm install -g @cmoniq/cmoniq-tracehound
@@ -96,6 +96,13 @@ tracehound summary --program quotapus --json
 → [github.com/cmoniq/cmoniq-tracehound](https://github.com/cmoniq/cmoniq-tracehound)
 
 </details>
+
+**Shared with other Cmoniq tools:**
+
+- **A guide for your agent** (rizzstructions): Your agent gets the guide to the tool when the work calls for the tool. You install no extra skill.
+- **Details of a run** (tracehound): Hunt down the details of a run of the tool: logged steps, warnings and refusals, in order.
+- **Setup and updates** (wotter): wotter installs, updates and checks the tool for you, and shows you every step first.
+- **Tools with a background service** (wotter): wotter looks after the background service of the tool and shows whether the service answers.
 
 <sub>All Cmoniq tools: <a href="https://cmoniq.eu">cmoniq.eu</a></sub>
 <!-- /generated -->

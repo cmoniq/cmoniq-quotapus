@@ -1,7 +1,7 @@
 <!-- generated: public-kit.llms-header -->
 # quotapus (@cmoniq/cmoniq-quotapus)
 
-> Stop wasting paid AI subscription room before the reset — track every 5-hour and weekly window live, govern every tool's model calls through one local gateway, and schedule unused room with Pro (coming soon).
+> See how much of your AI subscription(s) is left in every 5-hour and weekly window, and send the model calls of all your tools through one local gateway. Pro (coming soon) plans work into the room that is left.
 
 Use every drop of your AI subscription room.
 
@@ -33,6 +33,10 @@ Use every drop of your AI subscription room.
 
 <!-- generated: public-kit.llms-companions -->
 ## Works with
-- [rizzstructions](https://github.com/cmoniq/cmoniq-rizzstructions): Route model-assisted target identification through quotapus's local gateway and push dismissible in-chat subscription-switch nudges into rizzstructions.
-- [tracehound](https://github.com/cmoniq/cmoniq-tracehound): Inspect every quotapus call outcome, refusal, and config reload archive read-only alongside sibling tools in one timeline.
+- [rizzstructions](https://github.com/cmoniq/cmoniq-rizzstructions): Your agent tells you in the chat when another of your subscriptions is the better choice right now.
+- [tracehound](https://github.com/cmoniq/cmoniq-tracehound): See every model call: which tool made the call, how long the call took and why a call was refused.
+- A guide for your agent (rizzstructions): Your agent gets the guide to the tool when the work calls for the tool. You install no extra skill.
+- Details of a run (tracehound): Hunt down the details of a run of the tool: logged steps, warnings and refusals, in order.
+- Setup and updates (wotter): wotter installs, updates and checks the tool for you, and shows you every step first.
+- Tools with a background service (wotter): wotter looks after the background service of the tool and shows whether the service answers.
 <!-- /generated -->

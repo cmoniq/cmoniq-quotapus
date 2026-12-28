@@ -9,7 +9,7 @@
  */
 
 import assert from "node:assert/strict"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it } from "node:test"
@@ -19,6 +19,10 @@ import {
   analyzeQuotaHistory,
   computePaceAdjustedPressure,
   createScheduleRouteHandler,
+  quotaHistoryDir,
+  readQuotaHistory,
+  readQuotaHistoryForAnalytics,
+  readQuotaSnapshot,
   recordQuotaSnapshot,
   renderLimitsHistorySummary,
   type LimitsAnswer,
@@ -131,19 +135,214 @@ describe("SRQ-QTP-027: quota burn-rate and projected-waste analytics", () => {
       entryAt("claude", -11, [{ model: "general", window: "week", shareLeft: 0.12, resetAt: oldReset }]),
       // Reset happened at -10h: shareLeft jumps to 1.00 and resetAt moves forward -> boundary!
       entryAt("claude", -9, [{ model: "general", window: "week", shareLeft: 1.0, resetAt: newReset }]),
-      // Small +1% quantization bounce and 3-min resetAt jitter -> NOT a reset, zero consumption.
-      entryAt("claude", -8, [{ model: "general", window: "week", shareLeft: 1.0, resetAt: newResetJitter }]),
-      // Current week burn: 1.00 -> 0.80 over 8h (consumption = 0.20)
+      // Drop to 0.95 followed by a +1% quantization bounce (0.96) and 3-min resetAt jitter -> NOT a reset, zero false consumption.
+      entryAt("claude", -8.5, [{ model: "general", window: "week", shareLeft: 0.95, resetAt: newReset }]),
+      entryAt("claude", -8, [{ model: "general", window: "week", shareLeft: 0.96, resetAt: newResetJitter }]),
+      // Current week burn: 1.00 -> 0.80 over 9h (total segment consumption = 0.20, not 0.21)
       entryAt("claude", 0, [{ model: "general", window: "week", shareLeft: 0.8, resetAt: newReset }]),
     ]
 
     const summary = analyzeQuotaHistory(entries, { now: new Date(BASE_MS) })
     const claude = summary.pools[0]!
     assert.equal(claude.resetCount, 1)
-    assert.equal(claude.intervalCount, 3) // [-20,-11], [-9,-8], [-8,0]
+    assert.equal(claude.intervalCount, 3) // [-20,-11], [-9,-8.5], [-8.5,0]
     assert.ok(Math.abs(claude.observedHours - 18) < 1e-4)
     assert.ok(Math.abs(claude.observedConsumption - 0.38) < 1e-4)
     assert.ok(Math.abs((claude.burnRatePerHour ?? 0) - 0.38 / 18) < 1e-5)
+  })
+
+  it("ignores alternating 13% and 20% readings within one window with zero added use and current reading at 13%", () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "quotapus-alt-13-20-"))
+    try {
+      const resetAt = isoOffset(48)
+      const resetJitter = new Date(Date.parse(resetAt) + 5 * 60_000).toISOString()
+      const readings: Array<{ readonly offsetMin: number; readonly shareLeft: number; readonly resetAt: string }> = [
+        { offsetMin: -120, shareLeft: 0.13, resetAt },
+        { offsetMin: -100, shareLeft: 0.2, resetAt },
+        { offsetMin: -80, shareLeft: 0.13, resetAt: resetJitter },
+        { offsetMin: -60, shareLeft: 0.2, resetAt },
+        { offsetMin: -20, shareLeft: 0.13, resetAt },
+        { offsetMin: 0, shareLeft: 0.2, resetAt },
+      ]
+
+      for (const sample of readings) {
+        const at = new Date(BASE_MS + sample.offsetMin * 60_000)
+        recordQuotaSnapshot(
+          stateDir,
+          {
+            subscription: "claude",
+            label: "Claude",
+            source: "claude-statusline",
+            readAt: at.toISOString(),
+            windows: [{ model: "general", window: "week", shareLeft: sample.shareLeft, resetAt: sample.resetAt }],
+          },
+          { now: at },
+        )
+      }
+
+      // Raw history keeps every reading; current snapshot stays at 13%.
+      const history = readQuotaHistory(stateDir, { subscription: "claude" })
+      assert.deepEqual(
+        history.map((entry) => entry.windows[0]?.shareLeft),
+        [0.13, 0.2, 0.13, 0.2, 0.13, 0.2],
+      )
+      assert.equal(readQuotaSnapshot(stateDir, "claude")?.windows[0]?.shareLeft, 0.13)
+
+      const summary = analyzeQuotaHistory(history, { now: new Date(BASE_MS) })
+      const claude = summary.pools[0]!
+      assert.equal(claude.observedConsumption, 0)
+      assert.equal(claude.currentShareLeft, 0.13)
+      assert.equal(claude.resetCount, 0)
+      assert.equal(claude.burnRatePerHour, 0)
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true })
+    }
+  })
+
+  it("adopts a confirmed 10-point early refill after three readings within 30 minutes and counts use before and after (0.20, not 0.10)", () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "quotapus-early-refill-analytics-"))
+    try {
+      const resetAt = isoOffset(4)
+      const pushAt = (offsetMin: number, shareLeft: number) => {
+        const at = new Date(BASE_MS + offsetMin * 60_000)
+        return recordQuotaSnapshot(
+          stateDir,
+          {
+            subscription: "minimax",
+            label: "MiniMax",
+            source: "minimax-api",
+            readAt: at.toISOString(),
+            windows: [{ model: "general", window: "5h", shareLeft, resetAt }],
+          },
+          { now: at },
+        )
+      }
+
+      // Use 0.10 before refill (1.00 -> 0.90)
+      pushAt(-120, 1.0)
+      pushAt(-60, 0.9)
+      // 10-point early refill confirmed by 3 readings within 30 minutes (0.90 -> 1.00, 1.00, 1.00)
+      assert.equal(pushAt(-50, 1.0).snapshot.windows[0]?.shareLeft, 0.9)
+      assert.equal(pushAt(-40, 1.0).snapshot.windows[0]?.shareLeft, 0.9)
+      assert.equal(pushAt(-30, 1.0).snapshot.windows[0]?.shareLeft, 1.0)
+      // Use 0.10 after refill (1.00 -> 0.90)
+      assert.equal(pushAt(0, 0.9).snapshot.windows[0]?.shareLeft, 0.9)
+
+      const history = readQuotaHistoryForAnalytics(stateDir, { subscription: "minimax" })
+      const summary = analyzeQuotaHistory(history, { now: new Date(BASE_MS) })
+      const pool = summary.pools[0]!
+      assert.equal(pool.resetCount, 1)
+      assert.ok(Math.abs(pool.observedConsumption - 0.2) < 1e-4, `expected 0.20, got ${pool.observedConsumption}`)
+      assert.equal(pool.currentShareLeft, 0.9)
+
+      // Also counts use that already happens during the 3 confirmation readings (1.00 -> 0.99 -> 0.98 -> 0.90).
+      const activeConfirmEntries: QuotaHistoryEntry[] = [
+        entryAt("minimax", -2, [{ model: "general", window: "5h", shareLeft: 1.0, resetAt }]),
+        entryAt("minimax", -1, [{ model: "general", window: "5h", shareLeft: 0.9, resetAt }]),
+        entryAt("minimax", -50 / 60, [{ model: "general", window: "5h", shareLeft: 1.0, resetAt }]),
+        entryAt("minimax", -40 / 60, [{ model: "general", window: "5h", shareLeft: 0.99, resetAt }]),
+        entryAt("minimax", -30 / 60, [{ model: "general", window: "5h", shareLeft: 0.98, resetAt }]),
+        entryAt("minimax", 0, [{ model: "general", window: "5h", shareLeft: 0.9, resetAt }]),
+      ]
+      const activeConfirm = analyzeQuotaHistory(activeConfirmEntries, { now: new Date(BASE_MS) }).pools[0]!
+      assert.equal(activeConfirm.resetCount, 1)
+      assert.ok(Math.abs(activeConfirm.observedConsumption - 0.2) < 1e-4)
+
+      // Unconfirmed cases: only 2 readings, or 3 readings spanning >30m, or +2 points exactly -> stay ignored (0.10).
+      const unconfirmedSpread: QuotaHistoryEntry[] = [
+        entryAt("minimax", -2, [{ model: "general", window: "5h", shareLeft: 1.0, resetAt }]),
+        entryAt("minimax", -1.5, [{ model: "general", window: "5h", shareLeft: 0.9, resetAt }]),
+        entryAt("minimax", -70 / 60, [{ model: "general", window: "5h", shareLeft: 1.0, resetAt }]),
+        entryAt("minimax", -50 / 60, [{ model: "general", window: "5h", shareLeft: 1.0, resetAt }]),
+        entryAt("minimax", -35 / 60, [{ model: "general", window: "5h", shareLeft: 1.0, resetAt }]),
+        entryAt("minimax", 0, [{ model: "general", window: "5h", shareLeft: 0.9, resetAt }]),
+      ]
+      const spreadPool = analyzeQuotaHistory(unconfirmedSpread, { now: new Date(BASE_MS) }).pools[0]!
+      assert.equal(spreadPool.resetCount, 0)
+      assert.ok(Math.abs(spreadPool.observedConsumption - 0.1) < 1e-4)
+      assert.equal(spreadPool.currentShareLeft, 0.9)
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true })
+    }
+  })
+
+  it("covers a full 14-day analytics lookback when 1,500 readings arrive per day", () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "quotapus-14day-analytics-"))
+    try {
+      const histDir = quotaHistoryDir(stateDir)
+      mkdirSync(histDir, { recursive: true })
+
+      const days = 14
+      const perDay = 1_500
+      const totalEntries = days * perDay // 21,000 entries (> old 10,000 cap)
+      const untilMs = Date.parse("2026-12-12T00:00:00.000Z")
+      const sinceMs = untilMs - days * 86_400_000 // 2026-11-28T00:00:00.000Z (crosses month boundary)
+      const stepMs = (days * 86_400_000) / totalEntries // 57.6s between readings
+      const week1EndMs = sinceMs + 7 * 86_400_000
+      const week2EndMs = untilMs + 24 * 3_600_000
+      const week1ResetIso = new Date(week1EndMs).toISOString()
+      const week2ResetIso = new Date(week2EndMs).toISOString()
+
+      // Seed an unrelated older month to prove out-of-range monthly files are ignored.
+      writeFileSync(
+        join(histDir, "2026-10.jsonl"),
+        `${JSON.stringify({
+          subscription: "claude",
+          label: "Claude",
+          source: "claude-statusline",
+          readAt: "2026-10-15T12:00:00.000Z",
+          recordedAt: "2026-10-15T12:00:00.000Z",
+          windows: [{ model: "general", window: "week", shareLeft: 0.5, resetAt: "2026-10-20T00:00:00.000Z" }],
+        })}\n`,
+      )
+
+      const byMonth = new Map<string, string[]>()
+      for (let i = 0; i < totalEntries; i += 1) {
+        const readMs = sinceMs + Math.round(i * stepMs)
+        const readAt = new Date(readMs).toISOString()
+        const monthKey = readAt.slice(0, 7)
+        const inWeek1 = readMs < week1EndMs
+        const resetAt = inWeek1 ? week1ResetIso : week2ResetIso
+        const progress = inWeek1
+          ? (readMs - sinceMs) / (7 * 86_400_000)
+          : (readMs - week1EndMs) / (7 * 86_400_000)
+        // Burn 0.70 in week 1 and 0.70 in week 2 for Claude (total 1.40 across 14 days).
+        const shareLeft = Math.round(Math.max(0.05, 1 - 0.7 * progress) * 1000) / 1000
+        const subscription = i % 3 === 0 ? "minimax" : "claude"
+        const entry: QuotaHistoryEntry = {
+          subscription,
+          label: subscription === "claude" ? "Claude" : "MiniMax",
+          source: subscription === "claude" ? "claude-statusline" : "minimax-api",
+          readAt,
+          recordedAt: readAt,
+          windows: [{ model: "general", window: "week", shareLeft, resetAt }],
+        }
+        const bucket = byMonth.get(monthKey)
+        if (bucket) bucket.push(JSON.stringify(entry))
+        else byMonth.set(monthKey, [JSON.stringify(entry)])
+      }
+      for (const [monthKey, lines] of byMonth) {
+        writeFileSync(join(histDir, `${monthKey}.jsonl`), `${lines.join("\n")}\n`)
+      }
+
+      const entries = readQuotaHistoryForAnalytics(stateDir, { sinceMs, untilMs })
+      assert.equal(entries.length, totalEntries)
+      assert.equal(Date.parse(entries[0]!.readAt), sinceMs)
+
+      const summary = analyzeQuotaHistory(entries, { now: new Date(untilMs) })
+      const claudeWeek = summary.pools.find((pool) => pool.subscription === "claude" && pool.window === "week")!
+      assert.equal(claudeWeek.resetCount, 1)
+      assert.ok(
+        claudeWeek.observedHours >= 335,
+        `expected ~336h (14 days) observed span, got ${claudeWeek.observedHours}h`,
+      )
+      assert.ok(
+        Math.abs(claudeWeek.observedConsumption - 1.4) < 0.02,
+        `expected ~1.40 total 14-day consumption, got ${claudeWeek.observedConsumption}`,
+      )
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true })
+    }
   })
 
   it("reports insufficient_history honestly when samples or observed span are below threshold", () => {

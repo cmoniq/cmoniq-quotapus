@@ -14,17 +14,31 @@ import {
   type QuotaBurnConfidence,
   type QuotaPaceStatus,
 } from "./advise-types.js"
-import type { QuotaHistoryEntry } from "./quota-store.js"
+import { QUOTA_ANALYTICS_MAX_ENTRIES, type QuotaHistoryEntry } from "./quota-store.js"
+import {
+  EARLY_REFILL_CONFIRMATION_COUNT,
+  EARLY_REFILL_CONFIRMATION_WINDOW_MS,
+  REFILL_BOUNDARY_JUMP,
+  RESET_BOUNDARY_JITTER_MS,
+  stepQuotaWindowRule,
+  type QuotaWindowReading,
+  type QuotaWindowRuleState,
+} from "./quota-window-rule.js"
+
+export {
+  EARLY_REFILL_CONFIRMATION_COUNT,
+  EARLY_REFILL_CONFIRMATION_WINDOW_MS,
+  QUOTA_ANALYTICS_MAX_ENTRIES,
+  REFILL_BOUNDARY_JUMP,
+  RESET_BOUNDARY_JITTER_MS,
+}
 
 /** Standard analytics thresholds for burn-rate estimation and pace classification (SRQ-QTP-027). */
 export const QUOTA_ANALYTICS_LOOKBACK_DAYS = 14
-export const QUOTA_ANALYTICS_MAX_ENTRIES = 10_000
 export const MIN_BURN_SAMPLES = 2
 export const MAX_MIN_BURN_OBSERVED_HOURS = 1
 export const BURN_CONFIDENCE_MEDIUM_HOURS = 6
 export const BURN_CONFIDENCE_HIGH_HOURS = 24
-export const RESET_BOUNDARY_JITTER_MS = 15 * 60 * 1000
-export const REFILL_BOUNDARY_JUMP = 0.02
 export const UNDERBURN_PACE_THRESHOLD = 0.85
 export const OVERBURN_PACE_THRESHOLD = 1.15
 export const PACE_ADJUSTMENT_MAX_WEIGHT = 0.5
@@ -66,12 +80,7 @@ export interface QuotaHistorySummary {
   readonly pools: readonly QuotaPoolAnalytics[]
 }
 
-interface SeriesSample {
-  readonly readAt: string
-  readonly readAtMs: number
-  readonly shareLeft: number
-  readonly resetAt?: string
-  readonly resetAtMs?: number
+interface SeriesSample extends QuotaWindowReading {
   readonly source: string
   readonly label: string
 }
@@ -213,29 +222,30 @@ function analyzeSeries(
   samples: SeriesSample[],
   nowMs: number,
 ): QuotaPoolAnalytics {
-  samples.sort((a, b) => a.readAtMs - b.readAtMs)
-  const latest = samples[samples.length - 1]!
+  samples.sort(
+    (left, right) =>
+      left.readAtMs - right.readAtMs ||
+      left.shareLeft - right.shareLeft ||
+      (left.resetAtMs ?? 0) - (right.resetAtMs ?? 0),
+  )
 
-  let observedHours = 0
+  let ruleState: QuotaWindowRuleState<SeriesSample> | undefined
+  let observedMs = 0
   let observedConsumption = 0
   let intervalCount = 0
   let resetCount = 0
 
-  for (let i = 1; i < samples.length; i += 1) {
-    const prev = samples[i - 1]!
-    const curr = samples[i]!
-    const dtHours = (curr.readAtMs - prev.readAtMs) / 3_600_000
-    if (dtHours <= 0) continue
-
-    if (isResetBoundary(prev, curr)) {
-      resetCount += 1
-      continue
-    }
-    observedConsumption += Math.max(0, prev.shareLeft - curr.shareLeft)
-    observedHours += dtHours
-    intervalCount += 1
+  for (const sample of samples) {
+    const step = stepQuotaWindowRule(ruleState, sample)
+    ruleState = step.state
+    if (step.isResetBoundary) resetCount += 1
+    observedConsumption += step.consumptionDelta
+    observedMs += step.observedMsDelta
+    intervalCount += step.intervalsDelta
   }
 
+  const effective = ruleState!.effectiveReading
+  const observedHours = observedMs / 3_600_000
   const minHours = minBurnObservedHoursForWindow(windowName)
   const hasSufficientHistory = samples.length >= MIN_BURN_SAMPLES && observedHours >= minHours
   const burnRatePerHour = hasSufficientHistory ? observedConsumption / observedHours : undefined
@@ -249,13 +259,13 @@ function analyzeSeries(
 
   const base = {
     subscription,
-    label: latest.label,
+    label: effective.label,
     model,
     window: windowName,
-    source: latest.source,
-    currentShareLeft: latest.shareLeft,
-    currentReadAt: latest.readAt,
-    ...(latest.resetAt !== undefined ? { resetAt: latest.resetAt } : {}),
+    source: effective.source,
+    currentShareLeft: effective.shareLeft,
+    currentReadAt: effective.readAt,
+    ...(effective.resetAt !== undefined ? { resetAt: effective.resetAt } : {}),
     sampleCount: samples.length,
     intervalCount,
     resetCount,
@@ -264,7 +274,7 @@ function analyzeSeries(
     confidence,
   }
 
-  if (latest.resetAtMs === undefined) {
+  if (effective.resetAtMs === undefined) {
     return {
       ...base,
       state: hasSufficientHistory ? "known" : "insufficient_history",
@@ -274,7 +284,7 @@ function analyzeSeries(
     }
   }
 
-  const hoursUntilReset = (latest.resetAtMs - nowMs) / 3_600_000
+  const hoursUntilReset = (effective.resetAtMs - nowMs) / 3_600_000
   if (hoursUntilReset <= 0) {
     return {
       ...base,
@@ -282,11 +292,11 @@ function analyzeSeries(
       state: hasSufficientHistory ? "known" : "insufficient_history",
       paceStatus: "expired",
       ...(burnRatePerHour !== undefined ? { burnRatePerHour } : {}),
-      reason: `reset time passed at ${latest.resetAt}; awaiting fresh reading`,
+      reason: `reset time passed at ${effective.resetAt}; awaiting fresh reading`,
     }
   }
 
-  if (latest.shareLeft <= 0) {
+  if (effective.shareLeft <= 0) {
     return {
       ...base,
       hoursUntilReset: round4(hoursUntilReset),
@@ -295,11 +305,11 @@ function analyzeSeries(
       ...(burnRatePerHour !== undefined ? { burnRatePerHour } : {}),
       requiredRatePerHour: 0,
       projectedUnusedAtReset: 0,
-      reason: `window exhausted (0% left until ${latest.resetAt})`,
+      reason: `window exhausted (0% left until ${effective.resetAt})`,
     }
   }
 
-  const requiredRatePerHour = latest.shareLeft / Math.max(MIN_PRESSURE_HOURS, hoursUntilReset)
+  const requiredRatePerHour = effective.shareLeft / Math.max(MIN_PRESSURE_HOURS, hoursUntilReset)
   if (!hasSufficientHistory || burnRatePerHour === undefined) {
     const needText = minHours >= 1 ? `${minHours.toFixed(0)}h` : `${Math.round(minHours * 60)}m`
     const reason =
@@ -319,9 +329,9 @@ function analyzeSeries(
   const paceRatio = requiredRatePerHour > 0 ? burnRatePerHour / requiredRatePerHour : 0
   const projectedUnusedAtReset = Math.max(
     0,
-    Math.min(latest.shareLeft, latest.shareLeft - burnRatePerHour * hoursUntilReset),
+    Math.min(effective.shareLeft, effective.shareLeft - burnRatePerHour * hoursUntilReset),
   )
-  const hoursToEmpty = burnRatePerHour > 0 ? latest.shareLeft / burnRatePerHour : Number.POSITIVE_INFINITY
+  const hoursToEmpty = burnRatePerHour > 0 ? effective.shareLeft / burnRatePerHour : Number.POSITIVE_INFINITY
   const depletesBeforeReset = hoursToEmpty < hoursUntilReset && projectedUnusedAtReset === 0
   const projectedDepletionHours = depletesBeforeReset ? round4(hoursToEmpty) : undefined
   const projectedDepletionAt = depletesBeforeReset
@@ -357,18 +367,6 @@ function analyzeSeries(
     ...(projectedDepletionAt !== undefined ? { projectedDepletionAt } : {}),
     reason: `burning ${burnPct}%/h (need ${reqPct}%/h) · ${outcomeClause}`,
   }
-}
-
-function isResetBoundary(prev: SeriesSample, curr: SeriesSample): boolean {
-  if (prev.resetAtMs !== undefined && curr.readAtMs >= prev.resetAtMs) return true
-  if (
-    prev.resetAtMs !== undefined &&
-    curr.resetAtMs !== undefined &&
-    Math.abs(curr.resetAtMs - prev.resetAtMs) > RESET_BOUNDARY_JITTER_MS
-  ) {
-    return true
-  }
-  return curr.shareLeft - prev.shareLeft > REFILL_BOUNDARY_JUMP
 }
 
 function windowSortOrder(windowName: string): number {

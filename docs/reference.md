@@ -181,6 +181,14 @@ RestartSec=5
 WantedBy=default.target
 ```
 
+Then name the unit as the service owner in `~/.config/cmoniq/cmoniq-tools.json`, so that `wotter` and the messages of quotapus ask systemd instead of starting a second server:
+
+```json
+"serviceOwner": { "kind": "systemd-user", "unit": "quotapus.service" }
+```
+
+The field belongs under `tools.quotapus`. `quotapus init` records `{ "kind": "tool" }` when no owner is named, and keeps a unit that is. Start, restart and stop a service with a unit through `systemctl --user`, never with a second `quotapus serve`.
+
 Run `quotapus check --config ~/.config/quotapus/config.json` before enabling or restarting the unit so broken config or unreadable secret references fail loudly up front.
 
 ---

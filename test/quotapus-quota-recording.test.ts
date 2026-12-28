@@ -16,7 +16,9 @@ import {
   parseReportedQuotaSnapshot,
   quotaHistoryDir,
   quotaSnapshotsDir,
+  readLimits,
   readQuotaHistory,
+  readQuotaSnapshot,
   recordQuotaSnapshot,
 } from "../src/index.js"
 import { buildConfigFor, KEY, readArchiveLines, useScratchLogger } from "./helpers.js"
@@ -337,6 +339,177 @@ describe("SRQ-QTP-022: multi-provider quota snapshot store, staleness, and JSONL
         assert.ok(recordedEvents.length >= 3, `expected >= 3 quotapus.quota.recorded events, got ${recordedEvents.length}`)
       } finally {
         await server.close()
+      }
+    } finally {
+      await provider.stop()
+      rmSync(stateDir, { recursive: true, force: true })
+    }
+  })
+
+  it("keeps current reading at 13% when readings alternate between 13% and 20% while preserving raw history", () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "quotapus-stale-alt-"))
+    try {
+      const resetAt = "2026-12-31T08:00:00.000Z"
+      const resetJitter = "2026-12-31T08:05:00.000Z"
+      const baseMs = Date.parse("2026-12-26T18:38:57.000Z")
+      const sequence: Array<{ readonly offsetSec: number; readonly shareLeft: number; readonly resetAt: string }> = [
+        { offsetSec: 0, shareLeft: 0.13, resetAt },
+        { offsetSec: 12, shareLeft: 0.2, resetAt },
+        { offsetSec: 24, shareLeft: 0.13, resetAt: resetJitter },
+        { offsetSec: 27, shareLeft: 0.2, resetAt },
+        { offsetSec: 28, shareLeft: 0.13, resetAt },
+        { offsetSec: 35, shareLeft: 0.2, resetAt },
+      ]
+
+      for (const sample of sequence) {
+        const at = new Date(baseMs + sample.offsetSec * 1000)
+        const result = recordQuotaSnapshot(
+          stateDir,
+          {
+            subscription: "claude",
+            label: "Claude",
+            source: "claude-statusline",
+            sourceMachine: "simon-desktop",
+            readAt: at.toISOString(),
+            windows: [{ model: "general", window: "week", shareLeft: sample.shareLeft, resetAt: sample.resetAt }],
+          },
+          { now: at },
+        )
+        assert.equal(result.recordedHistory, true)
+        assert.equal(result.snapshot.windows[0]?.shareLeft, 0.13)
+      }
+
+      const current = readQuotaSnapshot(stateDir, "claude")
+      assert.ok(current)
+      assert.equal(current.windows[0]?.shareLeft, 0.13)
+      assert.equal(current.readAt, new Date(baseMs + 28 * 1000).toISOString())
+      assert.equal("windowStates" in current, false)
+      assert.equal("lastRaw" in current, false)
+
+      const evaluated = evaluateQuotaSnapshot(current, baseMs + 60 * 1000)
+      assert.equal(evaluated.state, "known")
+      assert.equal(evaluated.windows[0]?.shareLeft, 0.13)
+
+      const rawHistory = readQuotaHistory(stateDir, { subscription: "claude" })
+      assert.deepEqual(
+        rawHistory.map((entry) => entry.windows[0]?.shareLeft),
+        [0.13, 0.2, 0.13, 0.2, 0.13, 0.2],
+      )
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true })
+    }
+  })
+
+  it("adopts an early refill in current reading only after three readings within 30 minutes stay more than 2 points higher", async () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "quotapus-early-refill-snap-"))
+    const provider = new StandInProvider()
+    try {
+      const resetAt = "2026-12-26T23:00:00.000Z"
+      const nextResetAt = "2026-12-27T04:00:00.000Z"
+      const baseMs = Date.parse("2026-12-26T18:00:00.000Z")
+      const pushAt = (offsetMin: number, shareLeft: number, winResetAt = resetAt) => {
+        const at = new Date(baseMs + offsetMin * 60_000)
+        return recordQuotaSnapshot(
+          stateDir,
+          {
+            subscription: "claude",
+            label: "Claude",
+            source: "claude-statusline",
+            readAt: at.toISOString(),
+            windows: [{ model: "general", window: "5h", shareLeft, resetAt: winResetAt }],
+          },
+          { now: at },
+        )
+      }
+
+      assert.equal(pushAt(0, 1.0).snapshot.windows[0]?.shareLeft, 1.0)
+      assert.equal(pushAt(10, 0.9).snapshot.windows[0]?.shareLeft, 0.9)
+
+      // Exact +2 points (0.92) is NOT more than 2 points higher and stays ignored even across 3 readings.
+      assert.equal(pushAt(12, 0.92).snapshot.windows[0]?.shareLeft, 0.9)
+      assert.equal(pushAt(14, 0.92).snapshot.windows[0]?.shareLeft, 0.9)
+      assert.equal(pushAt(16, 0.92).snapshot.windows[0]?.shareLeft, 0.9)
+
+      // Two readings +10 points higher within 30m are not enough; a 3rd after >30m from the 1st slides the window.
+      assert.equal(pushAt(20, 1.0).snapshot.windows[0]?.shareLeft, 0.9)
+      assert.equal(pushAt(40, 1.0).snapshot.windows[0]?.shareLeft, 0.9)
+      assert.equal(pushAt(55, 1.0).snapshot.windows[0]?.shareLeft, 0.9)
+
+      // Fourth higher reading at +65m makes three consecutive readings within 30m ([40, 55, 65]) -> confirmed!
+      const confirmed = pushAt(65, 1.0)
+      assert.equal(confirmed.recordedHistory, true)
+      assert.equal(confirmed.snapshot.windows[0]?.shareLeft, 1.0)
+      assert.equal(readQuotaSnapshot(stateDir, "claude")?.windows[0]?.shareLeft, 1.0)
+
+      // After confirmation, a real drop updates immediately, and a new resetAt (>15m shift) adopts on the 1st reading.
+      assert.equal(pushAt(80, 0.85).snapshot.windows[0]?.shareLeft, 0.85)
+      assert.equal(pushAt(310, 1.0, nextResetAt).snapshot.windows[0]?.shareLeft, 1.0)
+
+      // Live-polled MiniMax via readLimits applies the exact same rule when stateDir is configured.
+      const providerUrl = await provider.start()
+      const pollStateDir = mkdtempSync(join(tmpdir(), "quotapus-minimax-rule-"))
+      try {
+        const pollResetMs = Date.parse("2026-12-26T23:00:00.000Z")
+        const config = buildConfigFor(providerUrl)
+        const setRemains = (remainingPct: number) => {
+          provider.tokenPlan = {
+            base_resp: { status_code: 0, status_msg: "success" },
+            model_remains: [
+              {
+                model_name: "general",
+                start_time: pollResetMs - 5 * 3_600_000,
+                end_time: pollResetMs,
+                remains_time: 5 * 3_600_000,
+                current_interval_total_count: 0,
+                current_interval_usage_count: 0,
+                current_interval_status: 1,
+                current_interval_remaining_percent: remainingPct,
+                weekly_start_time: pollResetMs - 7 * 86_400_000,
+                weekly_end_time: pollResetMs + 6 * 86_400_000,
+                weekly_remains_time: 6 * 86_400_000,
+                current_weekly_total_count: 0,
+                current_weekly_usage_count: 0,
+                current_weekly_status: 1,
+                current_weekly_remaining_percent: 80,
+              },
+            ],
+          }
+        }
+        setRemains(80)
+        const firstPoll = await readLimits({
+          config: () => config,
+          subscriptionKey: (name) => (name === "minimax" ? KEY : undefined),
+          stateDir: () => pollStateDir,
+          now: () => new Date(baseMs),
+        })
+        assert.equal(firstPoll.subscriptions.find((s) => s.id === "minimax")?.windows[0]?.shareLeft, 0.8)
+
+        // Single spurious higher reading within the same window stays at 0.80.
+        setRemains(95)
+        const secondPoll = await readLimits({
+          config: () => config,
+          subscriptionKey: (name) => (name === "minimax" ? KEY : undefined),
+          stateDir: () => pollStateDir,
+          now: () => new Date(baseMs + 5 * 60_000),
+        })
+        assert.equal(secondPoll.subscriptions.find((s) => s.id === "minimax")?.windows[0]?.shareLeft, 0.8)
+
+        // Two more confirming polls within 30 minutes adopt 0.95.
+        await readLimits({
+          config: () => config,
+          subscriptionKey: (name) => (name === "minimax" ? KEY : undefined),
+          stateDir: () => pollStateDir,
+          now: () => new Date(baseMs + 10 * 60_000),
+        })
+        const fourthPoll = await readLimits({
+          config: () => config,
+          subscriptionKey: (name) => (name === "minimax" ? KEY : undefined),
+          stateDir: () => pollStateDir,
+          now: () => new Date(baseMs + 15 * 60_000),
+        })
+        assert.equal(fourthPoll.subscriptions.find((s) => s.id === "minimax")?.windows[0]?.shareLeft, 0.95)
+      } finally {
+        rmSync(pollStateDir, { recursive: true, force: true })
       }
     } finally {
       await provider.stop()

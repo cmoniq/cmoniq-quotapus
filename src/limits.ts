@@ -15,6 +15,7 @@ import { evaluateQuotaSnapshot } from "./quota-evaluate.js"
 import {
   readAllQuotaSnapshots,
   recordPolledTokenPlan,
+  type ReportedQuotaWindow,
   type StoredQuotaSnapshot,
 } from "./quota-store.js"
 import { DEFAULT_FIT_SAFETY_FACTOR } from "./task-selector.js"
@@ -237,10 +238,22 @@ async function readSubscription(
   const plan = readTokenPlan(answer.body, readAt)
   if (!plan.ok) return unknown(plan.reason)
   const batchRoom = config.batchRooms[subscription.id]
-  const windows = windowsOf(plan.windows, readAt, batchRoom)
-  if (stateDir) {
-    recordPolledTokenPlan(stateDir, subscription, MINIMAX_API_SOURCE, plan.windows, plan.note, nowDate, readAt)
-  }
+  const recordedSnapshot = stateDir
+    ? recordPolledTokenPlan(
+        stateDir,
+        subscription,
+        MINIMAX_API_SOURCE,
+        plan.windows,
+        plan.note,
+        nowDate,
+        readAt,
+      )
+    : undefined
+  const effectivePlanWindows = recordedSnapshot
+    ? applyEffectiveSnapshotWindows(plan.windows, recordedSnapshot.windows)
+    : plan.windows
+  const effectiveReadAt = recordedSnapshot ? recordedSnapshot.readAt : readAt
+  const windows = windowsOf(effectivePlanWindows, effectiveReadAt, batchRoom)
   return {
     id: subscription.id,
     label: subscription.label,
@@ -249,6 +262,28 @@ async function readSubscription(
     ...(plan.note ? { note: plan.note } : {}),
     windows,
   }
+}
+
+function applyEffectiveSnapshotWindows(
+  planWindows: readonly PlanWindow[],
+  effectiveWindows: readonly ReportedQuotaWindow[],
+): readonly PlanWindow[] {
+  const byKey = new Map(effectiveWindows.map((win) => [`${win.model}:${win.window}`, win]))
+  return planWindows.map((planWindow) => {
+    if (planWindow.reason || planWindow.shareLeft === undefined) return planWindow
+    const effective = byKey.get(`${planWindow.model}:${planWindow.window}`)
+    if (!effective) return planWindow
+    return {
+      model: planWindow.model,
+      window: planWindow.window,
+      shareLeft: effective.shareLeft,
+      ...(effective.resetAt !== undefined ? { resetAt: effective.resetAt } : {}),
+      ...(effective.used !== undefined ? { used: effective.used } : {}),
+      ...(effective.left !== undefined ? { left: effective.left } : {}),
+      ...(effective.total !== undefined ? { total: effective.total } : {}),
+      ...(effective.status !== undefined ? { status: effective.status } : {}),
+    }
+  })
 }
 
 /**

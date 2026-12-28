@@ -9,7 +9,7 @@
 
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { readJsonConfig, writeJsonConfigAtomic } from "@cmoniq/cmoniq-config"
+import { writeJsonConfigAtomic } from "@cmoniq/cmoniq-config"
 import { reportNote } from "./output.js"
 import {
   defaultSubscriptionLabel,
@@ -18,6 +18,12 @@ import {
   type QuotaSnapshotInput,
   type ReportedQuotaWindow,
 } from "./quota-parse.js"
+import {
+  readQuotaSnapshotRecord,
+  stepSnapshotWindowStates,
+  type PersistedQuotaSnapshotFile,
+  type StoredRawSnapshot,
+} from "./quota-snapshot-state.js"
 import type { PlanWindow } from "./token-plan.js"
 
 export {
@@ -41,6 +47,15 @@ export const DEFAULT_QUOTA_HISTORY_LIMIT = 50
 
 /** Hard upper bound on history records returned per query. */
 export const MAX_QUOTA_HISTORY_LIMIT = 1000
+
+/**
+ * Upper bound on history rows read for 14-day analytics across all subscriptions.
+ * Covers >14,000 readings/day (nearly 10x the observed ~1,500/day rate) while still bounding memory.
+ */
+export const QUOTA_ANALYTICS_MAX_ENTRIES = 200_000
+
+/** One calendar day in milliseconds, used as safety padding when pruning monthly JSONL files. */
+const MONTH_FILTER_PAD_MS = 86_400_000
 
 /** Persisted latest quota snapshot for one subscription. */
 export interface StoredQuotaSnapshot extends QuotaSnapshotInput {
@@ -77,7 +92,7 @@ export function quotaHistoryDir(stateDir: string): string {
   return join(stateDir, QUOTA_HISTORY_SUBDIR)
 }
 
-/** Persist the latest snapshot atomically and append to JSONL history when changed or heartbeat due. */
+/** Persist the effective latest snapshot atomically and append raw readings to JSONL history. */
 export function recordQuotaSnapshot(
   stateDir: string,
   input: QuotaSnapshotInput,
@@ -88,20 +103,51 @@ export function recordQuotaSnapshot(
   const recordedAt = now.toISOString()
   const heartbeatMs = options.heartbeatMs ?? QUOTA_HISTORY_HEARTBEAT_MS
 
-  const previous = readQuotaSnapshot(stateDir, input.subscription)
-  const shouldRecordHistory = needsHistoryEntry(previous, input, nowMs, heartbeatMs)
-  const historyRecordedAt = shouldRecordHistory ? recordedAt : previous?.historyRecordedAt
+  const snapDir = quotaSnapshotsDir(stateDir)
+  const previousRecord = readQuotaSnapshotRecord(snapDir, input.subscription)
+  const parsedInputReadMs = Date.parse(input.readAt)
+  const inputReadAtMs = Number.isNaN(parsedInputReadMs) ? nowMs : parsedInputReadMs
+  const { effectiveWindows, nextWindowStates, anyAccepted, anyPendingOrConfirmedRefill } =
+    stepSnapshotWindowStates(previousRecord?.windowStates, input.readAt, inputReadAtMs, input.windows)
+
+  const shouldRecordHistory =
+    anyPendingOrConfirmedRefill ||
+    needsHistoryEntry(previousRecord?.snapshot, previousRecord?.lastRaw, input, nowMs, heartbeatMs)
+  const historyRecordedAt = shouldRecordHistory ? recordedAt : previousRecord?.snapshot.historyRecordedAt
+
+  const useIncomingMeta = anyAccepted || previousRecord === undefined
+  const effectiveSource = useIncomingMeta ? input.source : previousRecord.snapshot.source
+  const effectiveSourceMachine = useIncomingMeta
+    ? input.sourceMachine
+    : previousRecord.snapshot.sourceMachine
+  const effectiveReadAt = useIncomingMeta ? input.readAt : previousRecord.snapshot.readAt
+  const effectiveNote = useIncomingMeta ? input.note : previousRecord.snapshot.note
 
   const stored: StoredQuotaSnapshot = {
-    ...input,
+    subscription: input.subscription,
+    label: input.label,
+    source: effectiveSource,
+    ...(effectiveSourceMachine ? { sourceMachine: effectiveSourceMachine } : {}),
+    readAt: effectiveReadAt,
+    ...(effectiveNote ? { note: effectiveNote } : {}),
+    windows: effectiveWindows,
     recordedAt,
     ...(historyRecordedAt ? { historyRecordedAt } : {}),
   }
 
-  const snapDir = quotaSnapshotsDir(stateDir)
+  const persisted: PersistedQuotaSnapshotFile = {
+    ...stored,
+    lastRaw: {
+      source: input.source,
+      ...(input.note ? { note: input.note } : {}),
+      windows: input.windows,
+    },
+    windowStates: nextWindowStates,
+  }
+
   mkdirSync(snapDir, { recursive: true })
   const snapPath = join(snapDir, `${input.subscription}.json`)
-  writeJsonConfigAtomic(snapPath, stored)
+  writeJsonConfigAtomic(snapPath, persisted)
   chmodSync(snapPath, 0o600)
 
   if (shouldRecordHistory) {
@@ -135,7 +181,7 @@ export function recordPolledTokenPlan(
   note: string | undefined,
   nowDate: Date,
   readAt: string,
-): void {
+): StoredQuotaSnapshot | undefined {
   const reported: ReportedQuotaWindow[] = []
   for (const window of planWindows) {
     if (window.reason || window.shareLeft === undefined) continue
@@ -150,7 +196,7 @@ export function recordPolledTokenPlan(
       ...(window.status !== undefined ? { status: window.status } : {}),
     })
   }
-  if (reported.length === 0) return
+  if (reported.length === 0) return undefined
   try {
     const result = recordQuotaSnapshot(
       stateDir,
@@ -172,8 +218,10 @@ export function recordPolledTokenPlan(
         read_at: result.snapshot.readAt,
       })
     }
+    return result.snapshot
   } catch {
     // History persistence failure must not break live GET /limits answers.
+    return undefined
   }
 }
 
@@ -182,35 +230,7 @@ export function readQuotaSnapshot(
   stateDir: string,
   subscription: string,
 ): StoredQuotaSnapshot | undefined {
-  if (!isValidSubscriptionId(subscription)) return undefined
-  const path = join(quotaSnapshotsDir(stateDir), `${subscription}.json`)
-  if (!existsSync(path)) return undefined
-  try {
-    const raw = readJsonConfig(path)
-    const parsed = parseReportedQuotaSnapshot(
-      subscription,
-      {
-        label: raw.label,
-        source: raw.source,
-        ...(raw.sourceMachine !== undefined ? { sourceMachine: raw.sourceMachine } : {}),
-        readAt: raw.readAt,
-        ...(raw.note !== undefined ? { note: raw.note } : {}),
-        windows: raw.windows,
-      },
-      new Date(typeof raw.recordedAt === "string" ? raw.recordedAt : Date.now()),
-    )
-    if (!parsed.ok) return undefined
-    const recordedAt = typeof raw.recordedAt === "string" ? raw.recordedAt : parsed.value.readAt
-    const historyRecordedAt =
-      typeof raw.historyRecordedAt === "string" ? raw.historyRecordedAt : undefined
-    return {
-      ...parsed.value,
-      recordedAt,
-      ...(historyRecordedAt ? { historyRecordedAt } : {}),
-    }
-  } catch {
-    return undefined
-  }
+  return readQuotaSnapshotRecord(quotaSnapshotsDir(stateDir), subscription)?.snapshot
 }
 
 /** Read every valid persisted subscription snapshot under stateDir. */
@@ -239,12 +259,15 @@ export function readQuotaHistory(
   return scanQuotaHistory(stateDir, query, limit)
 }
 
-/** Read broader quota history entries for burn-rate and projected-waste analytics (up to 10,000 rows). */
+/** Read broader quota history entries for burn-rate and projected-waste analytics across the full 14-day lookback. */
 export function readQuotaHistoryForAnalytics(
   stateDir: string,
   query: QuotaHistoryQuery & { readonly maxLimit?: number } = {},
 ): readonly QuotaHistoryEntry[] {
-  const cap = Math.max(1, Math.min(10_000, query.maxLimit ?? 10_000))
+  const cap = Math.max(
+    1,
+    Math.min(QUOTA_ANALYTICS_MAX_ENTRIES, query.maxLimit ?? QUOTA_ANALYTICS_MAX_ENTRIES),
+  )
   const limit = Math.max(1, Math.min(cap, query.limit ?? cap))
   return scanQuotaHistory(stateDir, query, limit)
 }
@@ -256,12 +279,26 @@ function scanQuotaHistory(
 ): readonly QuotaHistoryEntry[] {
   const dir = quotaHistoryDir(stateDir)
   if (!existsSync(dir)) return []
+  const sinceMonth =
+    query.sinceMs !== undefined
+      ? new Date(query.sinceMs - MONTH_FILTER_PAD_MS).toISOString().slice(0, 7)
+      : undefined
+  const untilMonth =
+    query.untilMs !== undefined
+      ? new Date(query.untilMs + MONTH_FILTER_PAD_MS).toISOString().slice(0, 7)
+      : undefined
   const files = readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && /^\d{4}-\d{2}\.jsonl$/.test(entry.name))
+    .filter((entry) => {
+      if (!entry.isFile() || !/^\d{4}-\d{2}\.jsonl$/.test(entry.name)) return false
+      const month = entry.name.slice(0, 7)
+      if (sinceMonth !== undefined && month < sinceMonth) return false
+      if (untilMonth !== undefined && month > untilMonth) return false
+      return true
+    })
     .map((entry) => entry.name)
     .sort()
 
-  const matched: QuotaHistoryEntry[] = []
+  const matched: Array<{ readonly entry: QuotaHistoryEntry; readonly readMs: number }> = []
   for (const file of files) {
     const lines = readFileSync(join(dir, file), "utf8").split("\n")
     for (const line of lines) {
@@ -272,24 +309,26 @@ function scanQuotaHistory(
       const readMs = Date.parse(entry.readAt)
       if (query.sinceMs !== undefined && readMs < query.sinceMs) continue
       if (query.untilMs !== undefined && readMs > query.untilMs) continue
-      matched.push(entry)
+      matched.push({ entry, readMs })
     }
   }
-  matched.sort((left, right) => Date.parse(left.readAt) - Date.parse(right.readAt))
-  return matched.length > limit ? matched.slice(matched.length - limit) : matched
+  matched.sort((left, right) => left.readMs - right.readMs)
+  const sliced = matched.length > limit ? matched.slice(matched.length - limit) : matched
+  return sliced.map((item) => item.entry)
 }
 
 function needsHistoryEntry(
-  previous: StoredQuotaSnapshot | undefined,
+  previousSnapshot: StoredQuotaSnapshot | undefined,
+  previousRaw: StoredRawSnapshot | undefined,
   next: QuotaSnapshotInput,
   nowMs: number,
   heartbeatMs: number,
 ): boolean {
-  if (!previous) return true
-  if (previous.source !== next.source || previous.note !== next.note) return true
-  if (previous.windows.length !== next.windows.length) return true
+  if (!previousSnapshot || !previousRaw) return true
+  if (previousRaw.source !== next.source || previousRaw.note !== next.note) return true
+  if (previousRaw.windows.length !== next.windows.length) return true
   for (let i = 0; i < next.windows.length; i += 1) {
-    const a = previous.windows[i]!
+    const a = previousRaw.windows[i]!
     const b = next.windows[i]!
     if (
       a.model !== b.model ||
@@ -304,7 +343,7 @@ function needsHistoryEntry(
       return true
     }
   }
-  const lastRecordedMs = Date.parse(previous.historyRecordedAt ?? previous.recordedAt)
+  const lastRecordedMs = Date.parse(previousSnapshot.historyRecordedAt ?? previousSnapshot.recordedAt)
   if (Number.isNaN(lastRecordedMs)) return true
   return nowMs - lastRecordedMs >= heartbeatMs
 }

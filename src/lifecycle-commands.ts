@@ -114,6 +114,7 @@ function upsertQuotapusRegistry(
     package: QUOTAPUS_PACKAGE,
     enabled: existing?.enabled ?? true,
     configFiles: [configPath],
+    serviceOwner: existing?.serviceOwner ?? { kind: "tool" },
     ...(deckDir === undefined ? {} : { rizzdeck: deckDir, pushFunction: quotapusPushFunction(deckDir) }),
     ...(models === undefined ? {} : { models: [...new Set(models)].sort() }),
   }

@@ -87,13 +87,13 @@ export function keyRefusal(path: string, reason: string): string {
  * The command cannot do its work without the process that holds the keys, so the refusal
  * names the server that was asked and the way to start it.
  */
-export function limitsRefusal(port: number, reason: string): string {
+export function limitsRefusal(port: number, reason: string, startCommand: string): string {
   return [
     "ERROR: quotapus cannot read the room left in the subscriptions.",
     `The cause: ${asOneLine(reason)}`,
     `The server that was asked: 127.0.0.1:${port}`,
     "The way out:",
-    "  1. Start the server: systemctl --user start quotapus.service",
+    `  1. Start the server: ${startCommand}`,
     `  2. Check that it runs: curl http://127.0.0.1:${port}/health`,
   ].join("\n")
 }

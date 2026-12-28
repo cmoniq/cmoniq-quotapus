@@ -11,6 +11,7 @@ import { getLogger } from "./logger.js"
 import { renderLimits, renderLimitsHistory, validateLimitsAnswer } from "./limits-report.js"
 import { printResult, reportNote, reportRefusal } from "./output.js"
 import { renderLimitsHistorySummary } from "./quota-analytics-report.js"
+import { serviceStartCommand } from "./registry.js"
 import { requestQuotapusJson } from "./remote-client.js"
 
 /** How long the command waits for the server before it gives up. */
@@ -59,7 +60,7 @@ export async function showLimits(
   })
   if (!reply.ok) {
     outcome.set({ status: reply.status ?? null, reason: reply.reason })
-    outcome.end("failed", { level: "ERROR", message: limitsRefusal(port, reply.reason) })
+    outcome.end("failed", { level: "ERROR", message: limitsRefusal(port, reply.reason, serviceStartCommand()) })
     return 1
   }
   if (!wantHistory) {
@@ -68,7 +69,7 @@ export async function showLimits(
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err)
       outcome.set({ status: 200, reason })
-      outcome.end("failed", { level: "ERROR", message: limitsRefusal(port, reason) })
+      outcome.end("failed", { level: "ERROR", message: limitsRefusal(port, reason, serviceStartCommand()) })
       return 1
     }
   }

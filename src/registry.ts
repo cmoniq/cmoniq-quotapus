@@ -8,8 +8,10 @@
  */
 import {
   cmoniqToolsPath,
+  readCmoniqServiceOwner,
   readCmoniqToolsRegistry,
   removeCmoniqToolEntry,
+  supervisorCommand,
   upsertCmoniqToolEntry,
   type CmoniqToolEntry,
 } from "@cmoniq/cmoniq-config"
@@ -28,6 +30,21 @@ export const QUOTAPUS_PACKAGE = "@cmoniq/cmoniq-quotapus"
  */
 export function unregisterQuotapus(env: NodeJS.ProcessEnv = process.env): boolean {
   return removeCmoniqToolEntry(cmoniqToolsPath(env), QUOTAPUS_TOOL)
+}
+
+/**
+ * The command that starts quotapus on this machine, for a person to run.
+ *
+ * It asks the supervisor when the registry names one. A registry that cannot be read names none:
+ * the message that carries the command reports another failure and must still appear.
+ */
+export function serviceStartCommand(env: NodeJS.ProcessEnv = process.env): string {
+  try {
+    const owner = readCmoniqServiceOwner(cmoniqToolsPath(env), QUOTAPUS_TOOL)
+    return supervisorCommand(owner, "start")?.join(" ") ?? "quotapus serve"
+  } catch {
+    return "quotapus serve"
+  }
 }
 
 /**

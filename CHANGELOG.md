@@ -2,6 +2,17 @@
 
 All notable changes to `@cmoniq/cmoniq-quotapus` are documented in this file.
 
+## 0.7.1 - 2026-12-28
+
+### Changed
+
+- `quotapus init` records who runs the service in the tools registry and keeps a recorded systemd user unit. The messages of `quotapus limits` name the command that starts the service.
+
+### Fixed
+
+- A single outdated reading that shows more room than before is ignored. A higher value counts as an early refill only after three readings in a row confirm it within 30 minutes.
+- The usage analysis reads its full 14 days. A limit of 10,000 readings could cut it short before.
+
 ## 0.7.0 - 2026-12-28
 
 ### Added

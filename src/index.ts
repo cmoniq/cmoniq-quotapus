@@ -200,6 +200,8 @@ export {
 export {
   BURN_CONFIDENCE_HIGH_HOURS,
   BURN_CONFIDENCE_MEDIUM_HOURS,
+  EARLY_REFILL_CONFIRMATION_COUNT,
+  EARLY_REFILL_CONFIRMATION_WINDOW_MS,
   MAX_MIN_BURN_OBSERVED_HOURS,
   MIN_BURN_SAMPLES,
   OVERBURN_PACE_THRESHOLD,
@@ -216,6 +218,12 @@ export {
   toAdviceBurnSummary,
 } from "./quota-analytics.js"
 export type { QuotaHistorySummary, QuotaPoolAnalytics } from "./quota-analytics.js"
+export { isWindowResetBoundary, stepQuotaWindowRule } from "./quota-window-rule.js"
+export type {
+  QuotaWindowReading,
+  QuotaWindowRuleState,
+  QuotaWindowRuleStep,
+} from "./quota-window-rule.js"
 export { formatBurnAdviceClause, renderLimitsHistorySummary } from "./quota-analytics-report.js"
 export type {
   AdviceAnswer,
