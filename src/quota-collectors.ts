@@ -6,7 +6,9 @@
  *   JSON-RPC `account/rateLimits/read` (overridable via `QUOTAPUS_CODEX_BIN`).
  */
 
-import { spawn } from "node:child_process"
+import { spawn, type ChildProcessByStdio } from "node:child_process"
+import type { Readable, Writable } from "node:stream"
+import { prepareCommandInvocation } from "@cmoniq/cmoniq-config"
 import { parseAgyUsageOutput, parseCodexRateLimitsResult } from "./quota-parsers.js"
 import type { QuotaSnapshotInput } from "./quota-store.js"
 import type { ParseResult } from "./task-selector.js"
@@ -26,29 +28,60 @@ export const DEFAULT_COLLECTOR_TIMEOUT_MS = 15_000
 /** Maximum buffered stdout size from a CLI collector (1 MiB). */
 const MAX_COLLECTOR_OUTPUT_BYTES = 1024 * 1024
 
+function terminateWindowsBatchTree(pid: number | undefined): void {
+  if (process.platform !== "win32" || pid === undefined) return
+  try {
+    const killer = spawn("taskkill", ["/pid", String(pid), "/t", "/f"], {
+      stdio: "ignore",
+      windowsHide: true,
+    })
+    killer.on("error", () => undefined)
+    killer.unref()
+  } catch {
+    // Best-effort process-tree cleanup on Windows.
+  }
+}
+
 /** Run `agy usage --json` locally and parse Google Antigravity quota windows. */
 export async function collectAgyQuota(
   options: {
     readonly agyBin?: string
+    readonly env?: NodeJS.ProcessEnv
     readonly timeoutMs?: number
     readonly sourceMachine?: string
     readonly now?: () => Date
   } = {},
 ): Promise<ParseResult<QuotaSnapshotInput>> {
-  const bin = options.agyBin ?? (process.env.QUOTAPUS_AGY_BIN?.trim() || "agy")
+  const env = options.env ?? process.env
+  const bin = options.agyBin ?? (env.QUOTAPUS_AGY_BIN?.trim() || "agy")
   const timeoutMs = options.timeoutMs ?? DEFAULT_COLLECTOR_TIMEOUT_MS
   const readAt = (options.now ?? (() => new Date()))().toISOString()
 
   return await new Promise<ParseResult<QuotaSnapshotInput>>((resolve) => {
     let settled = false
+    let timer: NodeJS.Timeout | undefined
     const finish = (result: ParseResult<QuotaSnapshotInput>): void => {
       if (settled) return
       settled = true
-      clearTimeout(timer)
+      if (timer) clearTimeout(timer)
       resolve(result)
     }
 
-    const child = spawn(bin, ["usage", "--json"], { stdio: ["ignore", "pipe", "pipe"] })
+    let prepared
+    let child: ChildProcessByStdio<null, Readable, Readable>
+    try {
+      prepared = prepareCommandInvocation(bin, ["usage", "--json"], { env })
+      child = spawn(prepared.command, prepared.args, {
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+        windowsVerbatimArguments: prepared.windowsVerbatimArguments,
+        windowsHide: prepared.windowsHide,
+      })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      finish({ ok: false, reason: `failed to run ${bin} usage --json: ${message}` })
+      return
+    }
     let stdout = ""
     let stderr = ""
     child.stdout.setEncoding("utf8")
@@ -60,8 +93,9 @@ export async function collectAgyQuota(
       if (stderr.length + chunk.length <= 8192) stderr += chunk
     })
 
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       child.kill("SIGTERM")
+      if (prepared.windowsVerbatimArguments) terminateWindowsBatchTree(child.pid)
       finish({ ok: false, reason: `${bin} usage --json timed out after ${timeoutMs}ms` })
     }, timeoutMs)
 
@@ -83,43 +117,62 @@ export async function collectAgyQuota(
 export async function collectCodexQuota(
   options: {
     readonly codexBin?: string
+    readonly env?: NodeJS.ProcessEnv
     readonly timeoutMs?: number
     readonly sourceMachine?: string
     readonly now?: () => Date
   } = {},
 ): Promise<ParseResult<QuotaSnapshotInput>> {
-  const bin = options.codexBin ?? (process.env.QUOTAPUS_CODEX_BIN?.trim() || "codex")
+  const env = options.env ?? process.env
+  const bin = options.codexBin ?? (env.QUOTAPUS_CODEX_BIN?.trim() || "codex")
   const timeoutMs = options.timeoutMs ?? DEFAULT_COLLECTOR_TIMEOUT_MS
   const readAt = (options.now ?? (() => new Date()))().toISOString()
 
   return await new Promise<ParseResult<QuotaSnapshotInput>>((resolve) => {
     let settled = false
-    const child = spawn(bin, ["-s", "read-only", "-a", "never", "app-server"], {
-      stdio: ["pipe", "pipe", "pipe"],
-    })
+    let timer: NodeJS.Timeout | undefined
+    let prepared
+    let child: ChildProcessByStdio<Writable, Readable, Readable>
+    try {
+      prepared = prepareCommandInvocation(bin, ["-s", "read-only", "-a", "never", "app-server"], { env })
+      child = spawn(prepared.command, prepared.args, {
+        env,
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsVerbatimArguments: prepared.windowsVerbatimArguments,
+        windowsHide: prepared.windowsHide,
+      })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      resolve({ ok: false, reason: `failed to run ${bin} app-server: ${message}` })
+      return
+    }
     const finish = (result: ParseResult<QuotaSnapshotInput>): void => {
       if (settled) return
       settled = true
-      clearTimeout(timer)
+      if (timer) clearTimeout(timer)
       try {
         child.stdin.end()
       } catch {
         // Ignore already-closed stdin.
       }
+      child.stdout.destroy()
+      child.stderr.destroy()
       child.kill("SIGTERM")
+      if (prepared.windowsVerbatimArguments) terminateWindowsBatchTree(child.pid)
       resolve(result)
     }
 
     let buffer = ""
     let stderr = ""
     let requestedRateLimits = false
+    child.stdin.on("error", () => undefined)
     child.stdout.setEncoding("utf8")
     child.stderr.setEncoding("utf8")
     child.stderr.on("data", (chunk: string) => {
       if (stderr.length + chunk.length <= 8192) stderr += chunk
     })
 
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       finish({ ok: false, reason: `${bin} app-server timed out after ${timeoutMs}ms` })
     }, timeoutMs)
 
