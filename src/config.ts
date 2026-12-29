@@ -13,6 +13,8 @@
 import { existsSync, readFileSync, watch, type FSWatcher } from "node:fs"
 import { basename, dirname, join } from "node:path"
 import { xdgConfigHome, xdgStateHome } from "@cmoniq/cmoniq-config"
+import { validateFiveHourMaxMap } from "./five-hour-max.js"
+import { validateProviderLeaseBounds, type ProviderLeaseBounds } from "./provider-lease-store.js"
 import { recordServedModels } from "./registry.js"
 import {
   DEFAULT_FIT_SAFETY_FACTOR,
@@ -81,6 +83,10 @@ export interface QuotapusConfig {
   readonly subscriptionKeys: Readonly<Record<string, string>>
   /** The room of every subscription that offers one. */
   readonly batchRooms: Readonly<Record<string, BatchRoomConfig>>
+  /** General per-subscription or per-pool 5-hour-max shares in `(0, 1]` (SRQ-QTP-031). */
+  readonly fiveHourMax?: Readonly<Record<string, number>>
+  /** Optional TTL bounds for exclusive provider run leases (SRQ-QTP-033). */
+  readonly providerLeases?: ProviderLeaseBounds
   /** Optional ordered priority list of task selectors for normal batch room planning (SRQ-QTP-021). */
   readonly batchPriorities?: readonly TaskSelector[]
   /** Multiplier (>= 1, default 1.05) applied to roomEstimate during quota fit checks (SRQ-QTP-019). */
@@ -213,6 +219,20 @@ export function parseConfig(text: string): ConfigResult {
     batchRooms[name] = { fiveHourMax, room: roomName, windowOrder }
   }
 
+  let fiveHourMax: Record<string, number> | undefined
+  if (raw.fiveHourMax !== undefined) {
+    const parsedFiveHourMax = validateFiveHourMaxMap(raw.fiveHourMax)
+    if (!parsedFiveHourMax.ok) return { ok: false, reason: parsedFiveHourMax.reason }
+    if (Object.keys(parsedFiveHourMax.value).length > 0) fiveHourMax = parsedFiveHourMax.value
+  }
+
+  let providerLeases: ProviderLeaseBounds | undefined
+  if (raw.providerLeases !== undefined) {
+    const parsedLeases = validateProviderLeaseBounds(raw.providerLeases)
+    if (!parsedLeases.ok) return { ok: false, reason: parsedLeases.reason }
+    providerLeases = parsedLeases.value
+  }
+
   let bindHost: string | undefined
   if (raw.bindHost !== undefined) {
     if (typeof raw.bindHost !== "string" || raw.bindHost.trim().length === 0) {
@@ -262,6 +282,8 @@ export function parseConfig(text: string): ConfigResult {
       allowedModels,
       subscriptionKeys,
       batchRooms,
+      ...(fiveHourMax ? { fiveHourMax } : {}),
+      ...(providerLeases ? { providerLeases } : {}),
       ...(batchPriorities ? { batchPriorities } : {}),
       fitSafetyFactor,
       ...(stateDir ? { stateDir } : {}),

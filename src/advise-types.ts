@@ -4,7 +4,12 @@
  */
 
 import type { AdviceDismissal } from "./advise-dismiss-store.js"
+import type { AdviceDrainSummary } from "./advise-drain.js"
+import type { DrainLatchEntry } from "./advise-drain-latch.js"
 import type { QuotaHistoryEntry } from "./quota-store.js"
+
+export type { AdviceDrainSummary } from "./advise-drain.js"
+export type { DrainLatchEntry } from "./advise-drain-latch.js"
 
 /** Identifier of the default weekly-pressure-first ranking strategy. */
 export const ADVISE_STRATEGY = "weekly-pressure-first" as const
@@ -98,6 +103,7 @@ export interface AdviceCandidate {
   readonly week?: AdviceWindowSummary
   readonly fiveHour?: AdviceWindowSummary
   readonly burn?: AdviceBurnSummary
+  readonly drain?: AdviceDrainSummary
   readonly reason: string
 }
 
@@ -117,9 +123,13 @@ export interface AdviceExclusion {
 export interface AdviseOptions {
   readonly now?: Date
   readonly subscription?: string
+  readonly subscriptions?: readonly string[]
   readonly includeAllPools?: boolean
   readonly dismissals?: readonly AdviceDismissal[]
   readonly history?: readonly QuotaHistoryEntry[]
+  readonly fiveHourMax?: Readonly<Record<string, number>>
+  readonly resolveFiveHourMax?: (subscription: string, pool: string) => number | undefined
+  readonly drainLatches?: readonly DrainLatchEntry[]
 }
 
 /** Deterministic output of `adviseSubscriptions` and `GET /v1/advise`. */
@@ -129,6 +139,7 @@ export interface AdviceAnswer {
   readonly paceAdjusted?: boolean
   readonly includeAllPools: boolean
   readonly subscriptionFilter?: string
+  readonly subscriptionsFilter?: readonly string[]
   readonly recommended: readonly AdviceCandidate[]
   readonly excluded: readonly AdviceExclusion[]
   readonly dismissals?: readonly AdviceDismissal[]

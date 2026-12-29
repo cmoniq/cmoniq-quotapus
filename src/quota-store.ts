@@ -108,7 +108,9 @@ export function recordQuotaSnapshot(
   const parsedInputReadMs = Date.parse(input.readAt)
   const inputReadAtMs = Number.isNaN(parsedInputReadMs) ? nowMs : parsedInputReadMs
   const { effectiveWindows, nextWindowStates, anyAccepted, anyPendingOrConfirmedRefill } =
-    stepSnapshotWindowStates(previousRecord?.windowStates, input.readAt, inputReadAtMs, input.windows)
+    stepSnapshotWindowStates(previousRecord?.windowStates, input.readAt, inputReadAtMs, input.windows, {
+      preserveUnexpiredSiblings: input.subscription === "claude",
+    })
 
   const shouldRecordHistory =
     anyPendingOrConfirmedRefill ||

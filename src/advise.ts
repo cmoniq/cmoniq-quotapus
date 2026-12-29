@@ -6,11 +6,16 @@
  * Pure, deterministic, and transitive: takes a `LimitsAnswer` and never performs I/O.
  */
 
+import { computeDrainAdvice, type AdviceDrainSummary } from "./advise-drain.js"
+import { findMatchingDrainLatch, type DrainLatchEntry } from "./advise-drain-latch.js"
 import {
-  buildCandidateReason,
-  describeExhaustedWindow,
-  formatResetSuffix,
-} from "./advise-report.js"
+  checkPoolEligibility,
+  groupWindowsByPool,
+  isStaleSubscription,
+} from "./advise-eligibility.js"
+import { buildCandidateReason, describeExhaustedWindow } from "./advise-report.js"
+import { resolveFiveHourMaxFromMap } from "./five-hour-max.js"
+import { defaultSubscriptionLabel } from "./quota-store.js"
 import {
   ADVISE_STRATEGY,
   HOURS_PER_DAY,
@@ -44,12 +49,14 @@ export {
   HOURS_PER_WEEK,
   MIN_PRESSURE_HOURS,
   NON_CODING_POOLS,
+  computeDrainAdvice,
   periodHoursOfWindow,
 }
 export type {
   AdviceAnswer,
   AdviceBurnSummary,
   AdviceCandidate,
+  AdviceDrainSummary,
   AdviceExclusion,
   AdviceExclusionKind,
   AdviceWindowSummary,
@@ -88,10 +95,13 @@ export function adviseSubscriptions(
       ? Date.now()
       : parsedReadAtMs
   const includeAllPools = options.includeAllPools === true
+  const requestedSubscriptions = normalizeRequestedSubscriptions(options)
+  const filterSet = requestedSubscriptions ? new Set(requestedSubscriptions) : undefined
   const subscriptionFilter =
-    options.subscription !== undefined && options.subscription.trim().length > 0
-      ? options.subscription.trim()
-      : undefined
+    requestedSubscriptions?.length === 1 ? requestedSubscriptions[0] : undefined
+  const resolvePoolFiveHourMax = (subscriptionId: string, pool: string): number | undefined =>
+    options.resolveFiveHourMax?.(subscriptionId, pool) ??
+    resolveFiveHourMaxFromMap(options.fiveHourMax, subscriptionId, pool)
 
   const weeklyAnalytics =
     options.history && options.history.length > 0
@@ -100,9 +110,31 @@ export function adviseSubscriptions(
 
   const scored: ScoredCandidate[] = []
   const excluded: AdviceExclusion[] = []
+  const seenIds = new Set<string>()
   for (const subscription of limits.subscriptions) {
-    if (subscriptionFilter !== undefined && subscription.id !== subscriptionFilter) continue
-    evaluateSubscription(subscription, nowMs, includeAllPools, weeklyAnalytics, scored, excluded)
+    if (filterSet !== undefined && !filterSet.has(subscription.id)) continue
+    seenIds.add(subscription.id)
+    evaluateSubscription(
+      subscription,
+      nowMs,
+      includeAllPools,
+      weeklyAnalytics,
+      resolvePoolFiveHourMax,
+      options.drainLatches,
+      scored,
+      excluded,
+    )
+  }
+  if (requestedSubscriptions !== undefined) {
+    for (const id of requestedSubscriptions) {
+      if (seenIds.has(id)) continue
+      excluded.push({
+        subscription: id,
+        label: defaultSubscriptionLabel(id),
+        kind: "unknown",
+        reason: `no quota reading reported for subscription "${id}"`,
+      })
+    }
   }
 
   scored.sort(compareCandidates)
@@ -124,10 +156,24 @@ export function adviseSubscriptions(
     ...(anyPaceAdjusted ? { paceAdjusted: true } : {}),
     includeAllPools,
     ...(subscriptionFilter !== undefined ? { subscriptionFilter } : {}),
+    ...(requestedSubscriptions !== undefined ? { subscriptionsFilter: requestedSubscriptions } : {}),
     recommended,
     excluded,
     ...(activeDismissals.length > 0 ? { dismissals: activeDismissals } : {}),
   }
+}
+
+function normalizeRequestedSubscriptions(options: AdviseOptions): readonly string[] | undefined {
+  const rawList: string[] = []
+  if (options.subscriptions && options.subscriptions.length > 0) {
+    for (const entry of options.subscriptions) {
+      const trimmed = entry.trim()
+      if (trimmed.length > 0) rawList.push(trimmed)
+    }
+  } else if (options.subscription !== undefined && options.subscription.trim().length > 0) {
+    rawList.push(options.subscription.trim())
+  }
+  return rawList.length > 0 ? [...new Set(rawList)] : undefined
 }
 
 function evaluateSubscription(
@@ -135,6 +181,8 @@ function evaluateSubscription(
   nowMs: number,
   includeAllPools: boolean,
   weeklyAnalytics: ReadonlyMap<string, QuotaPoolAnalytics> | undefined,
+  resolvePoolFiveHourMax: (subscription: string, pool: string) => number | undefined,
+  drainLatches: readonly DrainLatchEntry[] | undefined,
   scored: ScoredCandidate[],
   excluded: AdviceExclusion[],
 ): void {
@@ -142,7 +190,7 @@ function evaluateSubscription(
     excluded.push({
       subscription: subscription.id,
       label: subscription.label,
-      kind: "unknown",
+      kind: isStaleSubscription(subscription, nowMs) ? "stale" : "unknown",
       reason: subscription.reason ?? "subscription room left is unknown",
     })
     return
@@ -186,77 +234,18 @@ function evaluateSubscription(
       continue
     }
     const poolAnalytics = weeklyAnalytics?.get(`${subscription.id}\0${pool}`)
-    scored.push(scoreEligiblePool(subscription, pool, windows, nowMs, poolAnalytics))
-  }
-}
-
-function groupWindowsByPool(windows: readonly LimitsWindow[]): Map<string, LimitsWindow[]> {
-  const grouped = new Map<string, LimitsWindow[]>()
-  for (const window of windows) {
-    const bucket = grouped.get(window.model)
-    if (bucket) bucket.push(window)
-    else grouped.set(window.model, [window])
-  }
-  return grouped
-}
-
-function checkPoolEligibility(
-  subscription: LimitsSubscription,
-  pool: string,
-  windows: readonly LimitsWindow[],
-  nowMs: number,
-): AdviceExclusion | undefined {
-  for (const window of windows) {
-    if (window.state !== "known") {
-      return {
-        subscription: subscription.id,
-        label: subscription.label,
+    scored.push(
+      scoreEligiblePool(
+        subscription,
         pool,
-        kind: "unknown",
-        reason: `${window.window} window is unknown${window.reason ? ` (${window.reason})` : ""}`,
-      }
-    }
-    if (window.shareLeft === undefined || !Number.isFinite(window.shareLeft)) {
-      return {
-        subscription: subscription.id,
-        label: subscription.label,
-        pool,
-        kind: "unknown",
-        reason: `${window.window} window shareLeft is missing`,
-      }
-    }
-    if (window.shareLeft <= 0) {
-      return {
-        subscription: subscription.id,
-        label: subscription.label,
-        pool,
-        kind: "exhausted",
-        reason: `${window.window} window exhausted (0% left${formatResetSuffix(window.resetAt, nowMs)})`,
-      }
-    }
-    if (window.resetAt !== undefined) {
-      const resetMs = Date.parse(window.resetAt)
-      if (Number.isNaN(resetMs)) {
-        return {
-          subscription: subscription.id,
-          label: subscription.label,
-          pool,
-          kind: "unknown",
-          reason: `${window.window} window has invalid resetAt timestamp`,
-        }
-      }
-      if (resetMs <= nowMs) {
-        return {
-          subscription: subscription.id,
-          label: subscription.label,
-          pool,
-          kind: "stale",
-          reason: `${window.window} window reset passed at ${window.resetAt}; awaiting fresh reading`,
-        }
-      }
-    }
+        windows,
+        nowMs,
+        poolAnalytics,
+        resolvePoolFiveHourMax(subscription.id, pool),
+        drainLatches,
+      ),
+    )
   }
-  return undefined
 }
 
 function scoreEligiblePool(
@@ -265,13 +254,17 @@ function scoreEligiblePool(
   windows: readonly LimitsWindow[],
   nowMs: number,
   weeklyAnalytics?: QuotaPoolAnalytics,
+  configuredFiveHourMax?: number,
+  drainLatches?: readonly DrainLatchEntry[],
 ): ScoredCandidate {
   const summaries = windows.map((window) => summarizeWindow(window, nowMs))
   const usableShareLeft = summaries.reduce((min, summary) => Math.min(min, summary.shareLeft), 1)
   const week = summaries.find((summary) => summary.window === "week")
+  const fiveHourRaw = windows.find((window) => window.window === "5h")
   const fiveHour =
     summaries.find((summary) => summary.window === "5h") ??
     summaries.find((summary) => summary.window !== "week")
+  const fiveHourMax = fiveHourRaw?.fiveHourMax ?? configuredFiveHourMax
 
   let weeklyPressurePerHour: number | undefined
   let weeklyUrgency: number | undefined
@@ -293,6 +286,20 @@ function scoreEligiblePool(
   }
 
   const burn = weeklyAnalytics ? toAdviceBurnSummary(weeklyAnalytics) : undefined
+  const weekResetMs = week?.resetAt !== undefined ? Date.parse(week.resetAt) : Number.NaN
+  const matchingLatch = !Number.isNaN(weekResetMs)
+    ? findMatchingDrainLatch(drainLatches, subscription.id, pool, weekResetMs)
+    : undefined
+  const drain = computeDrainAdvice({
+    nowMs,
+    ...(week !== undefined ? { week } : {}),
+    ...(fiveHourRaw !== undefined && fiveHour !== undefined && fiveHour.window === "5h"
+      ? { fiveHour }
+      : {}),
+    ...(fiveHourMax !== undefined ? { fiveHourMax } : {}),
+    ...(burn !== undefined ? { burn } : {}),
+    ...(matchingLatch !== undefined ? { latchedDrainStartAt: matchingLatch.drainStartAt } : {}),
+  })
   const burnClause = formatBurnAdviceClause(burn)
   const baseReason = buildCandidateReason(week, fiveHour, weeklyPressurePerHour)
   const reason = burnClause ? `${baseReason} · ${burnClause}` : baseReason
@@ -316,6 +323,7 @@ function scoreEligiblePool(
     ...(week !== undefined ? { week } : {}),
     ...(fiveHour !== undefined ? { fiveHour } : {}),
     ...(burn !== undefined ? { burn } : {}),
+    drain,
     reason,
     fiveHourResetMs,
     paceAdjusted,

@@ -10,6 +10,7 @@
  */
 
 import type { QuotapusConfig } from "./config.js"
+import { resolveFiveHourMax } from "./five-hour-max.js"
 import { validateLimitsAnswer } from "./limits-report.js"
 import { evaluateQuotaSnapshot } from "./quota-evaluate.js"
 import {
@@ -208,9 +209,7 @@ async function readSubscription(
         ...(dependencies.reportedMaxAgeMs !== undefined
           ? { maxAgeMs: dependencies.reportedMaxAgeMs }
           : {}),
-        ...(config.batchRooms[subscription.id]
-          ? { batchRoom: config.batchRooms[subscription.id] }
-          : {}),
+        resolveFiveHourMax: (pool) => resolveFiveHourMax(config, subscription.id, pool),
       })
     }
     return unknown(
@@ -237,7 +236,6 @@ async function readSubscription(
 
   const plan = readTokenPlan(answer.body, readAt)
   if (!plan.ok) return unknown(plan.reason)
-  const batchRoom = config.batchRooms[subscription.id]
   const recordedSnapshot = stateDir
     ? recordPolledTokenPlan(
         stateDir,
@@ -253,7 +251,9 @@ async function readSubscription(
     ? applyEffectiveSnapshotWindows(plan.windows, recordedSnapshot.windows)
     : plan.windows
   const effectiveReadAt = recordedSnapshot ? recordedSnapshot.readAt : readAt
-  const windows = windowsOf(effectivePlanWindows, effectiveReadAt, batchRoom)
+  const windows = windowsOf(effectivePlanWindows, effectiveReadAt, (pool) =>
+    resolveFiveHourMax(config, subscription.id, pool),
+  )
   return {
     id: subscription.id,
     label: subscription.label,
@@ -295,7 +295,7 @@ function applyEffectiveSnapshotWindows(
 function windowsOf(
   plan: readonly PlanWindow[],
   readAt: string,
-  batchRoom?: { readonly fiveHourMax: number; readonly room: string },
+  resolveMax: (pool: string) => number | undefined,
 ): readonly LimitsWindow[] {
   return plan.map((window) => {
     const id = `${window.model}:${window.window}`
@@ -319,7 +319,7 @@ function windowsOf(
     }
     const shareLeft = window.shareLeft
     const clampedShare = Math.max(0, Math.min(1, shareLeft))
-    const enrichFiveHour = batchRoom !== undefined && id === `${batchRoom.room}:5h`
+    const fiveHourMax = window.window === "5h" ? resolveMax(window.model) : undefined
     return {
       id,
       model: window.model,
@@ -329,10 +329,10 @@ function windowsOf(
       ...(window.left === undefined ? {} : { left: window.left }),
       ...(window.total === undefined ? {} : { total: window.total }),
       ...(window.used === undefined ? {} : { used: window.used }),
-      ...(enrichFiveHour
+      ...(fiveHourMax !== undefined
         ? {
-            fiveHourMax: batchRoom.fiveHourMax,
-            weeklyEquivalentLeft: clampedShare * batchRoom.fiveHourMax,
+            fiveHourMax,
+            weeklyEquivalentLeft: clampedShare * fiveHourMax,
           }
         : {}),
       ...(window.resetAt === undefined ? {} : { resetAt: window.resetAt }),

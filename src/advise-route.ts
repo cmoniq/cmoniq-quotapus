@@ -10,6 +10,8 @@ import {
   clearAdviceDismissals,
   readActiveDismissals,
 } from "./advise-dismiss-store.js"
+import { readActiveDrainLatches, syncDrainLatches } from "./advise-drain-latch.js"
+import { resolveFiveHourMax } from "./five-hour-max.js"
 import { answerJson } from "./http-answer.js"
 import { readLimits, type LimitsDependencies } from "./limits.js"
 import { reportNote } from "./output.js"
@@ -18,7 +20,7 @@ import { isValidSubscriptionId, readQuotaHistoryForAnalytics } from "./quota-sto
 import { publishQuotaAdviceToRizzstructions } from "./rizzstructions-publish.js"
 
 /** Allowed query parameter keys on `GET /v1/advise`. */
-const ALLOWED_ADVISE_PARAMS = new Set(["subscription", "allPools"])
+const ALLOWED_ADVISE_PARAMS = new Set(["subscription", "subscriptions", "allPools"])
 
 /** Allowed query parameter keys on `DELETE /v1/advise/dismiss`. */
 const ALLOWED_CLEAR_PARAMS = new Set(["subscription", "pool"])
@@ -29,26 +31,45 @@ const MAX_DISMISS_BODY_BYTES = 16_384
 /** Compute full advice including active dismissals from `stateDir` when configured. */
 export async function computeCurrentAdvice(
   dependencies: LimitsDependencies,
-  options: { readonly subscription?: string; readonly includeAllPools?: boolean } = {},
+  options: {
+    readonly subscription?: string
+    readonly subscriptions?: readonly string[]
+    readonly includeAllPools?: boolean
+  } = {},
 ): Promise<AdviceAnswer> {
   const now = dependencies.now ? dependencies.now() : new Date()
+  const config = dependencies.config()
   const limits = await readLimits(dependencies)
   const stateDir = dependencies.stateDir?.()
   const dismissals = stateDir ? readActiveDismissals(stateDir, now) : undefined
+  const drainLatches = stateDir ? readActiveDrainLatches(stateDir, now) : undefined
+  const requestedSubs =
+    options.subscriptions && options.subscriptions.length > 0
+      ? options.subscriptions
+      : options.subscription !== undefined
+        ? [options.subscription]
+        : undefined
+  const singleSub = requestedSubs?.length === 1 ? requestedSubs[0] : undefined
   const history = stateDir
     ? readQuotaHistoryForAnalytics(stateDir, {
-        ...(options.subscription !== undefined ? { subscription: options.subscription } : {}),
+        ...(singleSub !== undefined ? { subscription: singleSub } : {}),
         sinceMs: now.getTime() - QUOTA_ANALYTICS_LOOKBACK_DAYS * 86_400_000,
         untilMs: now.getTime(),
       })
     : undefined
-  return adviseSubscriptions(limits, {
+  const advice = adviseSubscriptions(limits, {
     includeAllPools: options.includeAllPools === true,
-    ...(options.subscription !== undefined ? { subscription: options.subscription } : {}),
+    ...(requestedSubs !== undefined ? { subscriptions: requestedSubs } : {}),
     ...(dismissals !== undefined ? { dismissals } : {}),
+    ...(drainLatches !== undefined && drainLatches.length > 0 ? { drainLatches } : {}),
     ...(history !== undefined && history.length > 0 ? { history } : {}),
+    resolveFiveHourMax: (subscriptionId, pool) => resolveFiveHourMax(config, subscriptionId, pool),
     now,
   })
+  if (stateDir) {
+    syncDrainLatches(stateDir, limits, advice.recommended, now)
+  }
+  return advice
 }
 
 /** Handle `/v1/advise` behind `QuotapusServer`'s fail-closed bearer auth. */
@@ -80,21 +101,17 @@ export async function answerAdviseRoute(
     }
   }
 
-  const subscriptionRaw = parsedUrl.searchParams.get("subscription")
-  let subscription: string | undefined
-  if (subscriptionRaw !== null) {
-    const trimmed = subscriptionRaw.trim()
-    if (!isValidSubscriptionId(trimmed)) {
-      answerJson(response, 400, {
-        error: {
-          kind: "invalid_request",
-          message: `invalid subscription filter: ${JSON.stringify(subscriptionRaw)}`,
-        },
-      })
-      return
-    }
-    subscription = trimmed
+  const parsedSubs = parseAdviseSubscriptionsQuery(parsedUrl.searchParams)
+  if (!parsedSubs.ok) {
+    answerJson(response, 400, {
+      error: {
+        kind: "invalid_request",
+        message: parsedSubs.reason,
+      },
+    })
+    return
   }
+  const subscriptions = parsedSubs.value
 
   const allPoolsRaw = parsedUrl.searchParams.get("allPools")
   let includeAllPools = false
@@ -117,12 +134,49 @@ export async function answerAdviseRoute(
 
   const advice = await computeCurrentAdvice(dependencies, {
     includeAllPools,
-    ...(subscription !== undefined ? { subscription } : {}),
+    ...(subscriptions !== undefined ? { subscriptions } : {}),
   })
-  if (subscription === undefined && !includeAllPools) {
+  if (subscriptions === undefined && !includeAllPools) {
     void publishQuotaAdviceToRizzstructions(advice)
   }
   answerJson(response, 200, advice)
+}
+
+function parseAdviseSubscriptionsQuery(
+  searchParams: URLSearchParams,
+): { readonly ok: true; readonly value: readonly string[] | undefined } | { readonly ok: false; readonly reason: string } {
+  const singleParams = searchParams.getAll("subscription")
+  const listParams = searchParams.getAll("subscriptions")
+  if (singleParams.length > 0 && listParams.length > 0) {
+    return { ok: false, reason: "pass either subscription or subscriptions query parameter, not both" }
+  }
+  if (singleParams.length === 0 && listParams.length === 0) {
+    return { ok: true, value: undefined }
+  }
+  const collected: string[] = []
+  if (singleParams.length > 0) {
+    for (const raw of singleParams) {
+      const trimmed = raw.trim()
+      if (!isValidSubscriptionId(trimmed)) {
+        return { ok: false, reason: `invalid subscription filter: ${JSON.stringify(raw)}` }
+      }
+      collected.push(trimmed)
+    }
+    return { ok: true, value: [...new Set(collected)] }
+  }
+  for (const raw of listParams) {
+    if (raw.trim().length === 0) {
+      return { ok: false, reason: "subscriptions query parameter must be a non-empty list of subscription ids" }
+    }
+    for (const part of raw.split(",")) {
+      const trimmed = part.trim()
+      if (trimmed.length === 0 || !isValidSubscriptionId(trimmed)) {
+        return { ok: false, reason: `invalid entry in subscriptions filter: ${JSON.stringify(part)}` }
+      }
+      collected.push(trimmed)
+    }
+  }
+  return { ok: true, value: [...new Set(collected)] }
 }
 
 /** Handle `POST /v1/advise/dismiss` and `DELETE /v1/advise/dismiss` (SRQ-QTP-025). */

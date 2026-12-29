@@ -67,6 +67,7 @@ export function stepSnapshotWindowStates(
   readAt: string,
   inputReadAtMs: number,
   windows: readonly ReportedQuotaWindow[],
+  options: { readonly preserveUnexpiredSiblings?: boolean } = {},
 ): SnapshotWindowStepResult {
   const nextWindowStates: Record<string, QuotaWindowRuleState<StoredWindowReading>> = {}
   if (previousStates) {
@@ -78,10 +79,12 @@ export function stepSnapshotWindowStates(
   }
 
   const effectiveWindows: ReportedQuotaWindow[] = []
+  const incomingKeys = new Set<string>()
   let anyAccepted = false
   let anyPendingOrConfirmedRefill = false
   for (const win of windows) {
     const key = windowStateKey(win.model, win.window)
+    incomingKeys.add(key)
     const prevState = previousStates?.[key]
     const resetAtMs = win.resetAt !== undefined ? Date.parse(win.resetAt) : undefined
     const reading: StoredWindowReading = {
@@ -101,6 +104,12 @@ export function stepSnapshotWindowStates(
       prevState !== undefined && prevState.pendingRefills.length > 0 && step.isResetBoundary
     if (step.state.pendingRefills.length > 0 || confirmedEarlyRefill) {
       anyPendingOrConfirmedRefill = true
+    }
+  }
+  if (options.preserveUnexpiredSiblings) {
+    for (const [key, state] of Object.entries(nextWindowStates)) {
+      if (incomingKeys.has(key)) continue
+      effectiveWindows.push(state.effectiveReading.window)
     }
   }
   return { effectiveWindows, nextWindowStates, anyAccepted, anyPendingOrConfirmedRefill }

@@ -19,7 +19,11 @@ export const DEFAULT_REPORTED_QUOTA_MAX_AGE_MS = 24 * 60 * 60 * 1000
 export function evaluateQuotaSnapshot(
   snapshot: StoredQuotaSnapshot,
   nowMs: number,
-  options: { readonly maxAgeMs?: number; readonly batchRoom?: BatchRoomConfig } = {},
+  options: {
+    readonly maxAgeMs?: number
+    readonly batchRoom?: BatchRoomConfig
+    readonly resolveFiveHourMax?: (pool: string) => number | undefined
+  } = {},
 ): LimitsSubscription {
   const maxAgeMs = options.maxAgeMs ?? DEFAULT_REPORTED_QUOTA_MAX_AGE_MS
   const readMs = Date.parse(snapshot.readAt)
@@ -53,7 +57,11 @@ export function evaluateQuotaSnapshot(
       }
     }
     const clampedShare = Math.max(0, Math.min(1, window.shareLeft))
-    const enrichFiveHour = batchRoom !== undefined && id === `${batchRoom.room}:5h`
+    const resolvedFiveHourMax =
+      window.window === "5h"
+        ? (options.resolveFiveHourMax?.(window.model) ??
+          (batchRoom !== undefined && id === `${batchRoom.room}:5h` ? batchRoom.fiveHourMax : undefined))
+        : undefined
     return {
       id,
       model: window.model,
@@ -64,10 +72,10 @@ export function evaluateQuotaSnapshot(
       ...(window.left !== undefined ? { left: window.left } : {}),
       ...(window.total !== undefined ? { total: window.total } : {}),
       ...(window.status !== undefined ? { status: window.status } : {}),
-      ...(enrichFiveHour
+      ...(resolvedFiveHourMax !== undefined
         ? {
-            fiveHourMax: batchRoom.fiveHourMax,
-            weeklyEquivalentLeft: clampedShare * batchRoom.fiveHourMax,
+            fiveHourMax: resolvedFiveHourMax,
+            weeklyEquivalentLeft: clampedShare * resolvedFiveHourMax,
           }
         : {}),
       ...(window.resetAt !== undefined ? { resetAt: window.resetAt } : {}),

@@ -35,7 +35,7 @@ const ADVISE_FIELDS = ["status", "reason"] as const
 export const QUOTAPUS_ADVISE_LEVEL: LevelNode = {
   name: "advise",
   summary: "recommend which subscription pool to use for manual tasks right now",
-  usage: "[dismiss] [--config <path>] [--subscription <id>] [--all-pools] [--json]",
+  usage: "[dismiss] [--config <path>] [--subscription <id>...] [--all-pools] [--json]",
   flags: ["--config", "--subscription", "--all-pools", "--json"],
   children: [
     {
@@ -50,7 +50,7 @@ export const QUOTAPUS_ADVISE_LEVEL: LevelNode = {
 }
 
 interface ParsedAdviseArgs {
-  readonly subscription?: string
+  readonly subscriptions: readonly string[]
   readonly allPools: boolean
   readonly json: boolean
 }
@@ -99,7 +99,7 @@ export async function runAdviseCommand(
     outcome.end("failed", { level: "ERROR", message: adviseServerRefusal(target.baseUrl, reply.reason) })
     return 1
   }
-  if (parsed.value.subscription === undefined && !parsed.value.allPools) {
+  if (parsed.value.subscriptions.length === 0 && !parsed.value.allPools) {
     await publishQuotaAdviceToRizzstructions(reply.body as AdviceAnswer)
   }
   outcome.set({ status: 200, reason: null })
@@ -198,7 +198,7 @@ function resolveAdviseTarget(
 function parseAdviseArgs(
   argv: readonly string[],
 ): { readonly ok: true; readonly value: ParsedAdviseArgs } | { readonly ok: false; readonly refusal: string } {
-  let subscription: string | undefined
+  const subscriptions: string[] = []
   let allPools = false
   let json = false
   for (let i = 0; i < argv.length; i += 1) {
@@ -222,7 +222,7 @@ function parseAdviseArgs(
           refusal: `REFUSED: invalid subscription id ${JSON.stringify(trimmed)}.\nThe cause: subscription ids must start with a lowercase letter or digit and contain only [a-z0-9._-].\nThe way out:\n  1. Check active ids with: quotapus limits`,
         }
       }
-      subscription = trimmed
+      if (!subscriptions.includes(trimmed)) subscriptions.push(trimmed)
       continue
     }
     return {
@@ -230,7 +230,7 @@ function parseAdviseArgs(
       refusal: `REFUSED: unexpected argument for quotapus advise: ${asOneLine(arg)}.\nThe way out:\n  1. See supported options with: quotapus advise --help`,
     }
   }
-  return { ok: true, value: { ...(subscription !== undefined ? { subscription } : {}), allPools, json } }
+  return { ok: true, value: { subscriptions, allPools, json } }
 }
 
 function parseDismissArgs(
@@ -328,7 +328,11 @@ function refuseDismiss(cause: string): { readonly ok: false; readonly refusal: s
 
 function buildAdvisePath(args: ParsedAdviseArgs): string {
   const params = new URLSearchParams()
-  if (args.subscription !== undefined) params.set("subscription", args.subscription)
+  if (args.subscriptions.length === 1) {
+    params.set("subscription", args.subscriptions[0]!)
+  } else if (args.subscriptions.length > 1) {
+    params.set("subscriptions", args.subscriptions.join(","))
+  }
   if (args.allPools) params.set("allPools", "1")
   const qs = params.toString()
   return qs.length > 0 ? `/v1/advise?${qs}` : "/v1/advise"

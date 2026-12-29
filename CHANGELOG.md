@@ -2,6 +2,19 @@
 
 All notable changes to `@cmoniq/cmoniq-quotapus` are documented in this file.
 
+## 0.8.0 - 2026-12-29
+
+### Added
+
+- Support subset subscription advice (`--subscriptions` / `?subscriptions=...`), returning per-subscription exclusion reasons and rejecting unknown or conflicting filters.
+- Add weekly drain timing (`drainNow`, `startDrainAt`, and `drainReason`) with a persisted latch across restarts so active drain advice stays active until the weekly window resets.
+- Add `fiveHourMax` room projection and persisted provider run leases (`POST/GET/DELETE /v1/leases`) so callers can coordinate active runs across subscriptions.
+- Stream Claude `stream-json` NDJSON input line-by-line during quota sync while preserving sibling rate-limit windows.
+
+### Documentation
+
+- Document subset advice, drain timing, `fiveHourMax`, streaming Claude NDJSON ingest, and provider run leases.
+
 ## 0.7.1 - 2026-12-28
 
 ### Changed

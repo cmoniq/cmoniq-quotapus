@@ -25,6 +25,7 @@ import { answerAdviseDismissRoute, answerAdviseRoute } from "./advise-route.js"
 import { answerCompletion } from "./completion-route.js"
 import { readLimits } from "./limits.js"
 import { answerJson } from "./http-answer.js"
+import { answerProviderLeaseRoute } from "./provider-lease-route.js"
 import {
   DEFAULT_BIND_HOST,
   isAuthorizedBearer,
@@ -157,6 +158,14 @@ export class QuotapusServer {
       } else {
         await answerAdviseDismissRoute(request, response, deps)
       }
+      return
+    }
+    if (path === "/v1/leases" || path.startsWith("/v1/leases/")) {
+      await answerProviderLeaseRoute(request, response, path, {
+        ...(this.dependencies.stateDir ? { stateDir: this.dependencies.stateDir } : {}),
+        bounds: () => this.dependencies.config().providerLeases,
+        ...(this.dependencies.now ? { now: this.dependencies.now } : {}),
+      })
       return
     }
     if (request.method === "GET" && path === "/v1/models") {

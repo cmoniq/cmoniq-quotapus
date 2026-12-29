@@ -188,6 +188,54 @@ export {
   checkRizzstructionsDoctor,
 } from "./doctor-freshness.js"
 export {
+  isValidFiveHourMaxKey,
+  resolveFiveHourMax,
+  resolveFiveHourMaxFromMap,
+  validateFiveHourMaxMap,
+  validateFiveHourMaxValue,
+} from "./five-hour-max.js"
+export type { FiveHourMaxValidationResult } from "./five-hour-max.js"
+export {
+  createClaudeStreamJsonAccumulator,
+  parseClaudeStreamJsonInput,
+  streamClaudeStreamJson,
+} from "./claude-stream-parser.js"
+export type { ClaudeStreamJsonAccumulator } from "./claude-stream-parser.js"
+export {
+  DRAIN_LATCHES_FILENAME,
+  drainLatchesPath,
+  findMatchingDrainLatch,
+  readActiveDrainLatches,
+  syncDrainLatches,
+} from "./advise-drain-latch.js"
+export type { DrainLatchEntry } from "./advise-drain-latch.js"
+export {
+  MAX_STATUSLINE_STDIN_BYTES,
+  MAX_STREAM_JSON_STDIN_BYTES,
+} from "./sync-quota-claude.js"
+export {
+  DEFAULT_MAX_LEASE_TTL_SECONDS,
+  DEFAULT_MIN_LEASE_TTL_SECONDS,
+  PROVIDER_LEASES_FILENAME,
+  acquireProviderLease,
+  providerLeasesPath,
+  readActiveProviderLease,
+  readActiveProviderLeases,
+  releaseProviderLease,
+  renewProviderLease,
+  validateProviderLeaseBounds,
+} from "./provider-lease-store.js"
+export type {
+  AcquireProviderLeaseResult,
+  GrantedProviderLease,
+  ProviderLeaseBounds,
+  PublicProviderLease,
+  ReleaseProviderLeaseResult,
+  RenewProviderLeaseResult,
+} from "./provider-lease-store.js"
+export { answerProviderLeaseRoute } from "./provider-lease-route.js"
+export type { ProviderLeaseRouteOptions } from "./provider-lease-route.js"
+export {
   ADVISE_STRATEGY,
   HOURS_PER_DAY,
   HOURS_PER_FIVE_HOUR_WINDOW,
@@ -195,6 +243,7 @@ export {
   MIN_PRESSURE_HOURS,
   NON_CODING_POOLS,
   adviseSubscriptions,
+  computeDrainAdvice,
   periodHoursOfWindow,
 } from "./advise.js"
 export {
@@ -229,6 +278,7 @@ export type {
   AdviceAnswer,
   AdviceBurnSummary,
   AdviceCandidate,
+  AdviceDrainSummary,
   AdviceExclusion,
   AdviceExclusionKind,
   AdviceWindowSummary,
