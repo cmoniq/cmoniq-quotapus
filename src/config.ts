@@ -17,6 +17,10 @@ import { validateFiveHourMaxMap } from "./five-hour-max.js"
 import { validateProviderLeaseBounds, type ProviderLeaseBounds } from "./provider-lease-store.js"
 import { recordServedModels } from "./registry.js"
 import {
+  validateTaskEstimationConfig,
+  type TaskEstimationConfig,
+} from "./task-estimator.js"
+import {
   DEFAULT_FIT_SAFETY_FACTOR,
   parseTaskPriorityList,
   type TaskSelector,
@@ -87,6 +91,8 @@ export interface QuotapusConfig {
   readonly fiveHourMax?: Readonly<Record<string, number>>
   /** Optional TTL bounds for exclusive provider run leases (SRQ-QTP-033). */
   readonly providerLeases?: ProviderLeaseBounds
+  /** Optional task token weighting, cold-start priors, and calibration overrides (SRQ-QTP-035). */
+  readonly taskEstimation?: TaskEstimationConfig
   /** Optional ordered priority list of task selectors for normal batch room planning (SRQ-QTP-021). */
   readonly batchPriorities?: readonly TaskSelector[]
   /** Multiplier (>= 1, default 1.05) applied to roomEstimate during quota fit checks (SRQ-QTP-019). */
@@ -233,6 +239,13 @@ export function parseConfig(text: string): ConfigResult {
     providerLeases = parsedLeases.value
   }
 
+  let taskEstimation: TaskEstimationConfig | undefined
+  if (raw.taskEstimation !== undefined) {
+    const parsedEst = validateTaskEstimationConfig(raw.taskEstimation)
+    if (!parsedEst.ok) return { ok: false, reason: parsedEst.reason }
+    taskEstimation = parsedEst.value
+  }
+
   let bindHost: string | undefined
   if (raw.bindHost !== undefined) {
     if (typeof raw.bindHost !== "string" || raw.bindHost.trim().length === 0) {
@@ -284,6 +297,7 @@ export function parseConfig(text: string): ConfigResult {
       batchRooms,
       ...(fiveHourMax ? { fiveHourMax } : {}),
       ...(providerLeases ? { providerLeases } : {}),
+      ...(taskEstimation ? { taskEstimation } : {}),
       ...(batchPriorities ? { batchPriorities } : {}),
       fitSafetyFactor,
       ...(stateDir ? { stateDir } : {}),

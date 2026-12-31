@@ -2,7 +2,7 @@
 title: "PRQ-QTP-001 — Direct model calls pass through quotapus using allowed models"
 draft_state: ai-generated
 verified: 2026-12-05
-ai_reason: "Updated per Simon's Wave A Option A decision on 2026-12-10."
+ai_reason: "Updated per the developer's Wave A Option A decision on 2026-12-10."
 ---
 
 # PRQ-QTP-001 — Direct model calls pass through quotapus using allowed models

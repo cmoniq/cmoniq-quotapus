@@ -1,13 +1,13 @@
 /**
- * CLI command `quotapus sync-quota` (SRQ-QTP-023, SRQ-QTP-026, SRQ-QTP-032).
+ * CLI command `quotapus sync-quota` (SRQ-QTP-022, SRQ-QTP-023, SRQ-QTP-026).
  *
  * Collects live quota readings on a developer workstation or board and pushes them to
  * `PUT /v1/limits/:subscription` on the local or remote (`QUOTAPUS_REMOTE_URL`) quotapus
  * server:
  * - Active CLI collectors: Google Antigravity (`agy usage --json`) and OpenAI Codex
  *   (`codex -s read-only -a never app-server` -> `account/rateLimits/read`).
- * - Passive Claude Code statusLine ingest: `--from-claude-statusline [--print-status]`.
- * - Headless Claude Code stream-json ingest: `--from-claude-stream-json` (SRQ-QTP-032).
+ * - Generic passive stdin snapshot ingest: `--from-stdin [--subscription <id>]` (accepts
+ *   allowlisted normalized quota JSON produced by `ide-adapter quota ingest` or any collector).
  */
 
 import { hostname } from "node:os"
@@ -19,10 +19,9 @@ import type { QuotaSnapshotInput } from "./quota-store.js"
 import { resolveRemoteTarget } from "./remote-client.js"
 import {
   pushSnapshot,
-  runClaudeStatusLineSync,
-  runClaudeStreamJsonSync,
+  runStdinQuotaSync,
   syncAdviceToLocalRizzstructions,
-} from "./sync-quota-claude.js"
+} from "./sync-quota-stdin.js"
 import {
   QUOTAPUS_SYNC_QUOTA_INSTALL_LEVEL,
   QUOTAPUS_SYNC_QUOTA_UNINSTALL_LEVEL,
@@ -37,14 +36,13 @@ export const CLI_QUOTA_PROVIDERS = ["google", "openai"] as const
 /** CLI level declaration for `quotapus sync-quota`. */
 export const QUOTAPUS_SYNC_QUOTA_LEVEL: LevelNode = {
   name: "sync-quota",
-  summary: "collect local CLI or Claude quotas and push to quotapus",
+  summary: "collect local CLI quotas or ingest a normalized snapshot from stdin",
   usage:
-    "[install|uninstall] [--provider <google|openai>...] [--from-claude-statusline] [--from-claude-stream-json] [--print-status] [--machine <id>] [--config <path>] [--dry-run] [--json]",
+    "[install|uninstall] [--provider <google|openai>...] [--from-stdin] [--subscription <id>] [--machine <id>] [--config <path>] [--dry-run] [--json]",
   flags: [
     "--provider",
-    "--from-claude-statusline",
-    "--from-claude-stream-json",
-    "--print-status",
+    "--from-stdin",
+    "--subscription",
     "--machine",
     "--config",
     "--dry-run",
@@ -74,48 +72,31 @@ export async function runSyncQuotaCommand(
     return 2
   }
 
-  const fromClaudeStatusLine = rest.includes("--from-claude-statusline")
-  const fromClaudeStreamJson = rest.includes("--from-claude-stream-json")
-  const printStatus = rest.includes("--print-status")
+  const fromStdin = rest.includes("--from-stdin")
+  const explicitSubscription = flagValue(rest, "--subscription")
   const dryRun = rest.includes("--dry-run")
   const wantJson = rest.includes("--json")
   const requestedProviders = flagValues(rest, "--provider")
 
-  if (fromClaudeStatusLine && fromClaudeStreamJson) {
+  if (fromStdin && requestedProviders.length > 0) {
     reportRefusal(
-      "REFUSED: --from-claude-statusline and --from-claude-stream-json cannot be combined",
+      "REFUSED: --from-stdin cannot be combined with --provider",
       "quotapus.command.refused",
     )
     return 2
   }
-  if ((fromClaudeStatusLine || fromClaudeStreamJson) && requestedProviders.length > 0) {
-    const flagName = fromClaudeStreamJson ? "--from-claude-stream-json" : "--from-claude-statusline"
+  if (explicitSubscription !== undefined && !fromStdin) {
     reportRefusal(
-      `REFUSED: ${flagName} cannot be combined with --provider`,
-      "quotapus.command.refused",
-    )
-    return 2
-  }
-  if (printStatus && !fromClaudeStatusLine) {
-    reportRefusal(
-      "REFUSED: --print-status is only valid together with --from-claude-statusline",
+      "REFUSED: --subscription is only valid together with --from-stdin",
       "quotapus.command.refused",
     )
     return 2
   }
 
-  if (fromClaudeStatusLine) {
-    return await runClaudeStatusLineSync({
+  if (fromStdin) {
+    return await runStdinQuotaSync({
       machineId,
-      ...(explicitConfigPath ? { explicitConfigPath } : {}),
-      printStatus,
-      dryRun,
-      wantJson,
-    })
-  }
-  if (fromClaudeStreamJson) {
-    return await runClaudeStreamJsonSync({
-      machineId,
+      ...(explicitSubscription !== undefined ? { explicitSubscription } : {}),
       ...(explicitConfigPath ? { explicitConfigPath } : {}),
       dryRun,
       wantJson,
@@ -131,7 +112,7 @@ export async function runSyncQuotaCommand(
     if (!(CLI_QUOTA_PROVIDERS as readonly string[]).includes(provider)) {
       const hint =
         provider === "claude"
-          ? " For Claude Code, pipe statusLine JSON into `quotapus sync-quota --from-claude-statusline` or headless stream-json into `quotapus sync-quota --from-claude-stream-json`."
+          ? " For passive streams, pipe normalized snapshot JSON into `quotapus sync-quota --from-stdin` or `PUT /v1/limits/claude` (for IDE-specific streams, use `ide-adapter quota ingest`)."
           : ""
       reportRefusal(
         `REFUSED: unsupported --provider ${JSON.stringify(provider)}; allowed: ${CLI_QUOTA_PROVIDERS.join(", ")}.${hint}`,

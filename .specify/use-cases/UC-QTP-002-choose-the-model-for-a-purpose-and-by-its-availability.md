@@ -2,7 +2,7 @@
 title: "UC-QTP-002 — Configure allowed models and subscriptions in quotapus"
 draft_state: ai-generated
 verified: 2026-12-05
-ai_reason: "Updated per Simon's Wave A Option A decision on 2026-12-10."
+ai_reason: "Updated per the developer's Wave A Option A decision on 2026-12-10."
 ---
 
 # UC-QTP-002 — Configure allowed models and subscriptions in quotapus
@@ -16,7 +16,7 @@ ai_reason: "Updated per Simon's Wave A Option A decision on 2026-12-10."
 
 ## Story
 
-Simon adds a new model to his subscription or temporarily disables a model whose weekly window is nearly
+the developer adds a new model to his subscription or temporarily disables a model whose weekly window is nearly
 used up. He edits quotapus's configuration file, and quotapus applies the valid change immediately
 without a restart.
 

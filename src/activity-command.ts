@@ -3,7 +3,7 @@
  *
  * Collects ONLY hour-truncated UTC timestamps from this machine's local OpenCode and
  * Claude Code histories (zero prompt text, file paths, or secrets) and pushes them to
- * `PUT /v1/activity/:machineId` so the board's `quotapus-pro` combines developer activity
+ * `PUT /v1/activity/:machineId` so the remote server's `quotapus-pro` combines developer activity
  * globally across all machines sharing a subscription.
  */
 

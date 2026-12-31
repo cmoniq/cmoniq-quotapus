@@ -1,7 +1,7 @@
 /**
  * Tests for local provider CLI collectors (`agy usage --json`, `codex app-server`),
- * Claude Code statusLine stdin ingestion, `quotapus sync-quota`, and `quotapus limits --history`
- * (SRQ-QTP-022, SRQ-QTP-023).
+ * generic passive stdin ingestion (`quotapus sync-quota --from-stdin`), removed-flag
+ * migration refusals, and `quotapus limits --history` (SRQ-QTP-022, SRQ-QTP-023, WF-QTP-03).
  */
 
 import assert from "node:assert/strict"
@@ -11,12 +11,12 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it } from "node:test"
 import {
+  MAX_STDIN_SNAPSHOT_BYTES,
   QuotapusServer,
   createScheduleRouteHandler,
-  formatClaudeStatusLine,
   parseAgyUsageOutput,
-  parseClaudeStatusLineInput,
   parseCodexRateLimitsResult,
+  parseStdinQuotaSnapshot,
 } from "../src/index.js"
 import { buildConfigFor, KEY } from "./helpers.js"
 import { StandInProvider } from "./stand-in-minimax.js"
@@ -103,17 +103,16 @@ const CODEX_RATE_LIMITS_FIXTURE = {
   },
 }
 
-/** Official Claude Code 2.1.80+ statusLine stdin JSON fixture with private local fields. */
-const CLAUDE_STATUSLINE_FIXTURE = {
-  model: { display_name: "Claude Opus" },
-  context_window: { used_percentage: 22.4 },
-  cwd: "/tmp/private-project",
-  workspace: { current_dir: "/tmp/private-project" },
-  transcript_path: "/tmp/example-claude/projects/secret.jsonl",
-  rate_limits: {
-    five_hour: { used_percentage: 23.5, resets_at: 1798223961 },
-    seven_day: { used_percentage: 41.2, resets_at: 1798324592 },
-  },
+/** Normalized generic quota snapshot fixture piped into `quotapus sync-quota --from-stdin`. */
+const NORMALIZED_CLAUDE_SNAPSHOT = {
+  subscription: "claude",
+  label: "Claude",
+  source: "claude-statusline",
+  readAt: "2026-12-25T13:40:00.000Z",
+  windows: [
+    { model: "general", window: "5h", shareLeft: 0.765, resetAt: "2026-12-25T18:19:21.000Z" },
+    { model: "general", window: "week", shareLeft: 0.588, resetAt: "2026-12-26T22:16:32.000Z" },
+  ],
 }
 
 function runCliWithStdin(
@@ -147,7 +146,7 @@ function runCliWithStdin(
   })
 }
 
-describe("SRQ-QTP-023: provider CLI parsers and Claude statusLine parsing", () => {
+describe("SRQ-QTP-023: provider CLI parsers and generic --from-stdin parsing", () => {
   it("parses real agy usage --json output including untouched 100% rolling windows", () => {
     const readAt = "2026-12-25T13:38:00.000Z"
     const parsed = parseAgyUsageOutput(JSON.stringify(AGY_USAGE_FIXTURE), readAt, "workstation")
@@ -191,27 +190,51 @@ describe("SRQ-QTP-023: provider CLI parsers and Claude statusLine parsing", () =
     assert.equal(wWeek?.resetAt, new Date(1798324592 * 1000).toISOString())
   })
 
-  it("parses Claude Code statusLine JSON while stripping local paths and handling absent rate_limits", () => {
-    const readAt = "2026-12-25T13:40:00.000Z"
-    const parsed = parseClaudeStatusLineInput(JSON.stringify(CLAUDE_STATUSLINE_FIXTURE), readAt, "laptop")
+  it("parses normalized --from-stdin quota snapshots and rejects unrecognized IDE fields", () => {
+    const now = new Date("2026-12-25T13:45:00.000Z")
+    const parsed = parseStdinQuotaSnapshot(JSON.stringify(NORMALIZED_CLAUDE_SNAPSHOT), {
+      machineId: "laptop",
+      now,
+    })
     assert.equal(parsed.ok, true)
-    if (!parsed.ok || parsed.empty) assert.fail("expected populated Claude snapshot")
+    if (!parsed.ok) assert.fail("expected valid normalized snapshot")
+    assert.equal(parsed.value.subscription, "claude")
+    assert.equal(parsed.value.source, "claude-statusline")
+    assert.equal(parsed.value.sourceMachine, "laptop")
+    assert.equal(parsed.value.windows.length, 2)
 
-    assert.equal(parsed.snapshot.subscription, "claude")
-    assert.equal(parsed.snapshot.source, "claude-statusline")
-    const serialized = JSON.stringify(parsed.snapshot)
-    assert.equal(serialized.includes("private-project"), false, "cwd/workspace must never be retained")
-    assert.equal(serialized.includes("secret.jsonl"), false, "transcript_path must never be retained")
-    assert.equal(formatClaudeStatusLine(parsed.snapshot.windows), "Claude 5h: 77% left | week: 59% left")
+    const { subscription: _sub, ...withoutSub } = NORMALIZED_CLAUDE_SNAPSHOT
+    const viaFlag = parseStdinQuotaSnapshot(JSON.stringify(withoutSub), {
+      explicitSubscription: "claude",
+      now,
+    })
+    assert.equal(viaFlag.ok, true)
+    if (viaFlag.ok) assert.equal(viaFlag.value.subscription, "claude")
 
-    const preFirstTurn = parseClaudeStatusLineInput(JSON.stringify({ cwd: "/tmp" }), readAt)
-    assert.equal(preFirstTurn.ok, true)
-    if (preFirstTurn.ok) assert.equal(preFirstTurn.empty, true)
+    const missingSub = parseStdinQuotaSnapshot(JSON.stringify(withoutSub), { now })
+    assert.equal(missingSub.ok, false)
+
+    const conflictingSub = parseStdinQuotaSnapshot(JSON.stringify(NORMALIZED_CLAUDE_SNAPSHOT), {
+      explicitSubscription: "openai",
+      now,
+    })
+    assert.equal(conflictingSub.ok, false)
+
+    const leakedIdeFields = parseStdinQuotaSnapshot(
+      JSON.stringify({
+        ...NORMALIZED_CLAUDE_SNAPSHOT,
+        cwd: "/tmp/private-project",
+        transcript_path: "/tmp/secret.jsonl",
+      }),
+      { now },
+    )
+    assert.equal(leakedIdeFields.ok, false)
+    if (!leakedIdeFields.ok) assert.match(leakedIdeFields.reason, /disallowed key/)
   })
 })
 
 describe("SRQ-QTP-022 & SRQ-QTP-023: end-to-end quotapus sync-quota and limits --history", () => {
-  it("collects agy + codex + claude statusLine, exposes all providers in limits, and queries history", async () => {
+  it("collects agy + codex + generic --from-stdin, exposes all providers in limits, and refuses retired IDE flags", async () => {
     const tempDir = mkdtempSync(join(tmpdir(), "quotapus-sync-quota-"))
     const stateDir = join(tempDir, "state")
     const fakeAgy = join(tempDir, "fake-agy.mjs")
@@ -222,6 +245,7 @@ describe("SRQ-QTP-022 & SRQ-QTP-023: end-to-end quotapus sync-quota and limits -
     const futureWeekSec = Math.floor((Date.now() + 4 * 86_400_000) / 1000)
     const future5hIso = new Date(future5hSec * 1000).toISOString()
     const futureWeekIso = new Date(futureWeekSec * 1000).toISOString()
+    const nowIso = new Date().toISOString()
 
     const liveAgyFixture = structuredClone(AGY_USAGE_FIXTURE)
     liveAgyFixture.command.data.groups[0]!.buckets[0]!.reset_time = futureWeekIso
@@ -234,9 +258,16 @@ describe("SRQ-QTP-022 & SRQ-QTP-023: end-to-end quotapus sync-quota and limits -
     liveCodexFixture.rateLimitsByLimitId.codex.primary.resetsAt = future5hSec
     liveCodexFixture.rateLimitsByLimitId.codex.secondary.resetsAt = futureWeekSec
 
-    const liveClaudeFixture = structuredClone(CLAUDE_STATUSLINE_FIXTURE)
-    liveClaudeFixture.rate_limits.five_hour.resets_at = future5hSec
-    liveClaudeFixture.rate_limits.seven_day.resets_at = futureWeekSec
+    const liveStdinSnapshot = {
+      subscription: "claude",
+      label: "Claude",
+      source: "claude-statusline",
+      readAt: nowIso,
+      windows: [
+        { model: "general", window: "5h", shareLeft: 0.765, resetAt: future5hIso },
+        { model: "general", window: "week", shareLeft: 0.588, resetAt: futureWeekIso },
+      ],
+    }
 
     writeFileSync(
       fakeAgy,
@@ -297,24 +328,50 @@ rl.on("line", (line) => {
         assert.equal(syncJson.results.length, 2)
         assert.equal(syncJson.results.every((r) => r.ok && r.recordedHistory), true)
 
-        // 2. Passive Claude Code statusLine sync with --print-status
-        const claudeRun = await runCliWithStdin(
-          ["sync-quota", "--from-claude-statusline", "--print-status", "--machine", "dev-workstation"],
-          { env: remoteEnv, stdin: JSON.stringify(liveClaudeFixture) },
+        // 2. Generic passive stdin snapshot sync (--from-stdin)
+        const stdinRun = await runCliWithStdin(
+          ["sync-quota", "--from-stdin", "--machine", "dev-workstation", "--json"],
+          { env: remoteEnv, stdin: JSON.stringify(liveStdinSnapshot) },
         )
-        assert.equal(claudeRun.status, 0, claudeRun.stderr)
-        assert.equal(claudeRun.stdout.trim(), "Claude 5h: 77% left | week: 59% left")
+        assert.equal(stdinRun.status, 0, stdinRun.stderr)
+        const stdinBody = JSON.parse(stdinRun.stdout) as {
+          ok: boolean
+          recordedHistory: boolean
+          snapshot: { subscription: string; source: string; sourceMachine: string }
+        }
+        assert.equal(stdinBody.ok, true)
+        assert.equal(stdinBody.recordedHistory, true)
+        assert.equal(stdinBody.snapshot.subscription, "claude")
+        assert.equal(stdinBody.snapshot.sourceMachine, "dev-workstation")
 
-        // 3. `quotapus limits --json` now reports minimax, google, claude, AND openai as known
+        // 2b. Partial window update on claude preserves unexpired sibling weekly window
+        const partial5h = {
+          label: "Claude",
+          source: "claude-stream-json",
+          readAt: new Date(Date.now() + 1_000).toISOString(),
+          windows: [{ model: "general", window: "5h", shareLeft: 0.72, resetAt: future5hIso }],
+        }
+        const partialRun = await runCliWithStdin(
+          ["sync-quota", "--from-stdin", "--subscription", "claude", "--machine", "dev-workstation", "--json"],
+          { env: remoteEnv, stdin: JSON.stringify(partial5h) },
+        )
+        assert.equal(partialRun.status, 0, partialRun.stderr)
+
+        // 3. `quotapus limits --json` now reports minimax, google, claude (with both 5h and week), AND openai as known
         const limitsRun = await runCliWithStdin(["limits", "--json"], { env: remoteEnv })
         assert.equal(limitsRun.status, 0, limitsRun.stderr)
         const limitsBody = JSON.parse(limitsRun.stdout) as {
-          subscriptions: Array<{ id: string; state: string; source?: string }>
+          subscriptions: Array<{ id: string; state: string; source?: string; windows: Array<{ window: string }> }>
         }
         for (const id of ["minimax", "claude", "google", "openai"]) {
           const sub = limitsBody.subscriptions.find((entry) => entry.id === id)
           assert.equal(sub?.state, "known", `expected subscription "${id}" to be known`)
         }
+        const claudeSub = limitsBody.subscriptions.find((entry) => entry.id === "claude")
+        assert.deepEqual(
+          claudeSub?.windows.map((w) => w.window).sort(),
+          ["5h", "week"],
+        )
 
         // 4. `quotapus limits --history` returns recorded entries (both JSON and text)
         const histJsonRun = await runCliWithStdin(
@@ -323,7 +380,7 @@ rl.on("line", (line) => {
         )
         assert.equal(histJsonRun.status, 0, histJsonRun.stderr)
         const histJson = JSON.parse(histJsonRun.stdout) as { entries: Array<{ subscription: string }> }
-        assert.equal(histJson.entries.length, 1)
+        assert.equal(histJson.entries.length, 2)
         assert.equal(histJson.entries[0]?.subscription, "claude")
 
         const histTextRun = await runCliWithStdin(["limits", "--history"], { env: remoteEnv })
@@ -334,25 +391,53 @@ rl.on("line", (line) => {
         assert.match(histTextRun.stdout, /claude \(claude-statusline@dev-workstation\)/)
         assert.match(histTextRun.stdout, /minimax \(minimax-api\)/)
 
-        // 5. Validation refusals fail loudly (exit 2)
+        // 5. Validation & retired IDE-flag refusals fail loudly (exit 2) with migration hints
         const badProvider = await runCliWithStdin(["sync-quota", "--provider", "claude"], { env: remoteEnv })
         assert.equal(badProvider.status, 2)
-        assert.match(badProvider.stderr, /--from-claude-statusline/)
+        assert.match(badProvider.stderr, /--from-stdin/)
+        assert.match(badProvider.stderr, /ide-adapter quota ingest/)
+
+        const retiredStatusLine = await runCliWithStdin(["sync-quota", "--from-claude-statusline"], {
+          env: remoteEnv,
+        })
+        assert.equal(retiredStatusLine.status, 2)
+        assert.match(retiredStatusLine.stderr, /Migration:.*ide-adapter quota ingest/)
+
+        const retiredStreamJson = await runCliWithStdin(["sync-quota", "--from-claude-stream-json"], {
+          env: remoteEnv,
+        })
+        assert.equal(retiredStreamJson.status, 2)
+        assert.match(retiredStreamJson.stderr, /Migration:.*ide-adapter quota ingest/)
+
+        const retiredPrintStatus = await runCliWithStdin(["sync-quota", "--print-status"], {
+          env: remoteEnv,
+        })
+        assert.equal(retiredPrintStatus.status, 2)
+        assert.match(retiredPrintStatus.stderr, /Migration:.*ide-adapter quota ingest/)
+
+        const combinedConflict = await runCliWithStdin(
+          ["sync-quota", "--from-stdin", "--provider", "google"],
+          { env: remoteEnv },
+        )
+        assert.equal(combinedConflict.status, 2)
+
+        const subWithoutStdin = await runCliWithStdin(
+          ["sync-quota", "--subscription", "claude"],
+          { env: remoteEnv },
+        )
+        assert.equal(subWithoutStdin.status, 2)
 
         const badHistoryFlag = await runCliWithStdin(["limits", "--limit", "10"], { env: remoteEnv })
         assert.equal(badHistoryFlag.status, 2)
         assert.match(badHistoryFlag.stderr, /require --history/)
 
-        // 6. Claude statusLine --print-status fails open (exit 0 + prints status) when server is unreachable
-        const offlineClaude = await runCliWithStdin(
-          ["sync-quota", "--from-claude-statusline", "--print-status"],
-          {
-            env: { QUOTAPUS_REMOTE_URL: "http://127.0.0.1:1", QUOTAPUS_API_TOKEN: TEST_TOKEN },
-            stdin: JSON.stringify(liveClaudeFixture),
-          },
-        )
-        assert.equal(offlineClaude.status, 0, offlineClaude.stderr)
-        assert.equal(offlineClaude.stdout.trim(), "Claude 5h: 77% left | week: 59% left")
+        // 6. Oversized stdin fails closed (exit 1) without altering stored snapshot
+        const oversize = await runCliWithStdin(["sync-quota", "--from-stdin"], {
+          env: remoteEnv,
+          stdin: "x".repeat(MAX_STDIN_SNAPSHOT_BYTES + 128),
+        })
+        assert.equal(oversize.status, 1)
+        assert.match(oversize.stderr, /maximum size/)
       } finally {
         await server.close()
       }

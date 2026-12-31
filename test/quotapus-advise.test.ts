@@ -1,5 +1,5 @@
 /**
- * Tests for the manual-task subscription advisor (SRQ-QTP-024).
+ * Tests for the manual-task subscription advisor (SRQ-QTP-024, WF-QTP-02).
  *
  * Covers boundary cases, tie-breaking, exclusion safety, metamorphic/property invariants
  * (permutation invariance and monotonicity), and the rendering of the advice and of the

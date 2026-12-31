@@ -1,6 +1,6 @@
 {
   "name": "@cmoniq/cmoniq-quotapus",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Use every drop of your AI subscription room",
   "keywords": [
     "cmoniq",
@@ -67,7 +67,7 @@
     "@cmoniq/cmoniq-config": "^0.11.0",
     "@cmoniq/cmoniq-lockodile": "^0.3.0",
     "@cmoniq/cmoniq-logging": "^0.8.0",
-    "@cmoniq/cmoniq-map": "^0.2.0",
+    "@cmoniq/cmoniq-map": "^0.4.0",
     "@cmoniq/cmoniq-rizzler": "^0.9.0",
     "undici": "^8.14.1"
   },

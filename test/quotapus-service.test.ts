@@ -1,5 +1,5 @@
 /**
- * The tests of the service and of the key of the subscription.
+ * The tests of the service and of the key of the subscription (WF-QTP-01).
  *
  * Every test runs against the local stand-in of the provider: no test calls a real model
  * and no test spends a token of the subscription (the chain of PLAN-10 forbids both before

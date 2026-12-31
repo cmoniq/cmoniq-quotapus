@@ -1,7 +1,7 @@
 /**
  * Tests for per-subscription exclusive provider run leases (`POST/GET/DELETE /v1/leases/*`)
  * including atomicity, 409 conflicts, TTL bounds, token-verified renew/release, auto-expiry,
- * and persistence across server restarts (SRQ-QTP-033).
+ * and persistence across server restarts (SRQ-QTP-033, WF-QTP-04).
  */
 
 import assert from "node:assert/strict"

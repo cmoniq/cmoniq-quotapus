@@ -2,7 +2,7 @@
 title: "UC-QTP-001 — Get an answer from a language model"
 draft_state: ai-generated
 verified: 2026-12-05
-ai_reason: "Written from the requirements that Simon approved on 2026-12-05 (draft v4 with his correction of SRQ-QTP-008), but not yet reviewed as a page."
+ai_reason: "Written from the requirements that the developer approved on 2026-12-05 (draft v4 with his correction of SRQ-QTP-008), but not yet reviewed as a page."
 ---
 
 # UC-QTP-001 — Get an answer from a language model
@@ -17,7 +17,7 @@ ai_reason: "Written from the requirements that Simon approved on 2026-12-05 (dra
 ## Story
 
 reqoncile audits a requirement that changed. It requests a judgement from minimax-m3.1-flash through quotapus
-without holding Simon's MiniMax key.
+without holding the developer's MiniMax key.
 
 ## Actors
 

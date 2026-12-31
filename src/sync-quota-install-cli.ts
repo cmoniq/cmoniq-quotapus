@@ -15,17 +15,17 @@ import {
 /** CLI level declaration for `quotapus sync-quota install`. */
 export const QUOTAPUS_SYNC_QUOTA_INSTALL_LEVEL: LevelNode = {
   name: "install",
-  summary: "install periodic workstation quota sync timer (and optional Claude statusLine)",
+  summary: "install periodic workstation quota sync timer",
   usage:
-    "[--yes] [--interval <minutes>] [--claude-statusline] [--env-file <path>] [--config <path>] [--json]",
-  flags: ["--yes", "--interval", "--claude-statusline", "--env-file", "--config", "--json"],
+    "[--yes] [--interval <minutes>] [--env-file <path>] [--config <path>] [--json]",
+  flags: ["--yes", "--interval", "--env-file", "--config", "--json"],
   children: [],
 }
 
 /** CLI level declaration for `quotapus sync-quota uninstall`. */
 export const QUOTAPUS_SYNC_QUOTA_UNINSTALL_LEVEL: LevelNode = {
   name: "uninstall",
-  summary: "remove quotapus-managed sync-quota schedule (and managed Claude statusLine)",
+  summary: "remove quotapus-managed sync-quota schedule",
   usage: "[--json]",
   flags: ["--json"],
   children: [],
@@ -79,7 +79,6 @@ export function runSyncQuotaInstallCommand(
   const outcome = installSyncQuotaSchedule({
     yes: rest.includes("--yes"),
     intervalMinutes,
-    claudeStatusLine: rest.includes("--claude-statusline"),
     ...(envFile ? { envFile } : {}),
     ...(explicitConfigPath ? { configPath: explicitConfigPath } : {}),
     env,
@@ -113,7 +112,6 @@ export function runSyncQuotaInstallCommand(
       platform: res.platform,
       interval_minutes: res.intervalMinutes,
       activated: res.activated,
-      claude_statusline: res.claudeStatusLine,
     },
   )
   if (wantJson) {
@@ -124,9 +122,6 @@ export function runSyncQuotaInstallCommand(
       ...res.filesWritten.map((f) => `  file: ${f}`),
       `  active: ${res.activated ? "yes" : "no"}`,
       ...(res.activationNote ? [`  note: ${res.activationNote}`] : []),
-      ...(res.claudeStatusLine !== "skipped"
-        ? [`  claude statusLine: ${res.claudeStatusLine} (${res.claudeSettingsPath})`]
-        : []),
     ]
     printResult(lines.join("\n"))
   }
@@ -139,27 +134,22 @@ export function runSyncQuotaUninstallCommand(
   env: NodeJS.ProcessEnv = process.env,
 ): number {
   const wantJson = rest.includes("--json")
-  const res = uninstallSyncQuotaSchedule({ includeClaudeStatusLine: true, env })
+  const res = uninstallSyncQuotaSchedule({ env })
   reportNote(
     "quotapus removed workstation quota sync schedule",
     "quotapus.sync_quota_uninstall.completed",
     {
       files_removed: res.filesRemoved.length,
-      claude_statusline_removed: res.claudeStatusLineRemoved,
     },
   )
   if (wantJson) {
     printResult(JSON.stringify(res, null, 2))
   } else {
     const lines = [
-      res.filesRemoved.length > 0 || res.claudeStatusLineRemoved
-        ? "Removed quotapus workstation quota sync wiring."
+      res.filesRemoved.length > 0
+        ? "Removed quotapus workstation quota sync schedule."
         : "No quotapus-managed quota sync schedule was installed.",
       ...res.filesRemoved.map((f) => `  removed: ${f}`),
-      ...(res.claudeStatusLineRemoved ? ["  claude statusLine: removed quotapus command"] : []),
-      ...(res.claudeStatusLinePreserved
-        ? ["  claude statusLine: preserved custom user statusLine"]
-        : []),
     ]
     printResult(lines.join("\n"))
   }

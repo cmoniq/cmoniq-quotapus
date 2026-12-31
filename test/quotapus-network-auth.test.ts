@@ -1,7 +1,7 @@
 /**
  * Tests for non-loopback binding, fail-closed token authentication, enriched `/limits`
  * weekly-equivalent capacity, schedule management routes (`/v1/unreserved-windows` and
- * `/v1/activity/:machineId`), and remote CLI commands (SRQ-QTP-018, SRQ-QTP-019, SRQ-QTP-020).
+ * `/v1/activity/:machineId`), and remote CLI commands (SRQ-QTP-018, SRQ-QTP-019, SRQ-QTP-020, WF-QTP-05).
  */
 
 import assert from "node:assert/strict"

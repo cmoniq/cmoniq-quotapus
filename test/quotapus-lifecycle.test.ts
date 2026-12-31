@@ -1,5 +1,5 @@
 /**
- * Full 4-command lifecycle tests for quotapus: init, update, doctor --json, uninstall --purge.
+ * Full 4-command lifecycle tests for quotapus: init, update, doctor --json, uninstall --purge (WF-QTP-07).
  */
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"

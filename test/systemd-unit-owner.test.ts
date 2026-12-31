@@ -1,5 +1,5 @@
 /**
- * The unit script records who owns the service, and quotapus names the owner's command — SRQ-RZL-014 to SRQ-RZL-016.
+ * The unit script records who owns the service, and quotapus names the owner's command — SRQ-RZL-014 to SRQ-RZL-016 (WF-QTP-07).
  */
 
 import assert from "node:assert/strict"

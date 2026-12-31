@@ -21,6 +21,18 @@ export function asOneLine(value: string): string {
   return value.replace(/[\r\n\t]+/g, " ").trim()
 }
 
+/** Migration hints for retired IDE-specific flags that moved out of quotapus into ide-adapter. */
+const RETIRED_FLAG_MIGRATION_HINTS: Readonly<Record<string, string>> = {
+  "sync-quota:--from-claude-statusline":
+    "IDE-specific quota parsing moved to ide-adapter. Run: ide-adapter quota ingest --ide claude-code --format statusline --print-status (or pipe normalized JSON to: quotapus sync-quota --from-stdin)",
+  "sync-quota:--from-claude-stream-json":
+    "IDE-specific quota parsing moved to ide-adapter. Run: ide-adapter quota ingest --ide claude-code --format stream-json (or pipe normalized JSON to: quotapus sync-quota --from-stdin)",
+  "sync-quota:--print-status":
+    "Status-bar formatting moved to ide-adapter. Run: ide-adapter quota ingest --ide claude-code --format statusline --print-status",
+  "sync-quota install:--claude-statusline":
+    "IDE statusLine settings wiring moved to ide-adapter. Run: ide-adapter quota wire --ide claude-code",
+}
+
 /**
  * The refusal of a command line that names a word that the level does not know.
  *
@@ -35,12 +47,16 @@ export function unknownWordRefusal(
   kind: "command" | "flag",
 ): string {
   const command = `${tool}${path.length > 0 ? ` ${path.join(" ")}` : ""}`
+  const cleanWord = asOneLine(word)
   const lines = [
     kind === "command"
-      ? `REFUSED: the command line names an unknown command: ${asOneLine(word)}.`
-      : `REFUSED: the command line names an unknown flag: ${asOneLine(word)}.`,
+      ? `REFUSED: the command line names an unknown command: ${cleanWord}.`
+      : `REFUSED: the command line names an unknown flag: ${cleanWord}.`,
     `The level of the command line: ${command}`,
   ]
+  const migrationHint =
+    kind === "flag" ? RETIRED_FLAG_MIGRATION_HINTS[`${path.join(" ")}:${cleanWord}`] : undefined
+  if (migrationHint) lines.push(`Migration: ${migrationHint}`)
   const commands = level.children.map((child) => child.name)
   if (commands.length > 0) lines.push(`The commands of this level: ${commands.join(", ")}`)
   if (level.flags.length > 0) lines.push(`The flags of this level: ${level.flags.join(", ")}`)

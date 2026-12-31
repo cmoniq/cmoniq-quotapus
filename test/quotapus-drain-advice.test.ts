@@ -1,6 +1,6 @@
 /**
  * Tests for weekly drain start timing (`drainStartAt` / `drainNow`) on eligible advice
- * candidates (SRQ-QTP-030).
+ * candidates (SRQ-QTP-030, WF-QTP-02).
  */
 
 import assert from "node:assert/strict"

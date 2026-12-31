@@ -1,5 +1,5 @@
 /**
- * The tests of the room left in the subscriptions (SRQ-QTP-008).
+ * The tests of the room left in the subscriptions (SRQ-QTP-008, WF-QTP-02).
  *
  * Every test runs against the local stand-in of the provider: no test calls a real
  * model, no test spends a token of the subscription and no test holds a real key. The

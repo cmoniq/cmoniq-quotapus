@@ -1,3 +1,4 @@
+/** Systemd user unit installation tests for quotapus (SRQ-QTP-009, WF-QTP-07). */
 import { spawn } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"

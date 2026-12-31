@@ -23,6 +23,12 @@ import type { AddressInfo } from "node:net"
 import { withRequestContext } from "@cmoniq/cmoniq-logging"
 import { answerAdviseDismissRoute, answerAdviseRoute } from "./advise-route.js"
 import { answerCompletion } from "./completion-route.js"
+import {
+  answerCalibrationRoute,
+  answerFitRoute,
+  answerSessionUsageRoute,
+  answerTaskObservationRoute,
+} from "./fit-route.js"
 import { readLimits } from "./limits.js"
 import { answerJson } from "./http-answer.js"
 import { answerProviderLeaseRoute } from "./provider-lease-route.js"
@@ -166,6 +172,31 @@ export class QuotapusServer {
         bounds: () => this.dependencies.config().providerLeases,
         ...(this.dependencies.now ? { now: this.dependencies.now } : {}),
       })
+      return
+    }
+    if (
+      path === "/v1/usage/sessions" ||
+      path === "/v1/estimates/observations" ||
+      path === "/v1/estimates/calibration" ||
+      path === "/v1/fit"
+    ) {
+      const config = this.dependencies.config()
+      const deps = {
+        config: () => config,
+        subscriptionKey: this.dependencies.subscriptionKey ?? ((): undefined => undefined),
+        ...(this.dependencies.stateDir ? { stateDir: this.dependencies.stateDir } : {}),
+        ...(this.dependencies.now ? { now: this.dependencies.now } : {}),
+        ...(this.dependencies.fetchImpl ? { fetchImpl: this.dependencies.fetchImpl } : {}),
+      }
+      if (path === "/v1/usage/sessions") {
+        await answerSessionUsageRoute(request, response, deps)
+      } else if (path === "/v1/estimates/observations") {
+        await answerTaskObservationRoute(request, response, deps)
+      } else if (path === "/v1/estimates/calibration") {
+        await answerCalibrationRoute(request, response, deps)
+      } else {
+        await answerFitRoute(request, response, deps)
+      }
       return
     }
     if (request.method === "GET" && path === "/v1/models") {

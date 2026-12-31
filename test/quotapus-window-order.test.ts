@@ -1,5 +1,5 @@
 /**
- * Tests for the explicit `windowOrder` option on subscription batch rooms (SRQ-QTP-012, SRQ-QTP-007).
+ * Tests for the explicit `windowOrder` option on subscription batch rooms (SRQ-QTP-012, SRQ-QTP-007, WF-QTP-05).
  */
 
 import assert from "node:assert/strict"

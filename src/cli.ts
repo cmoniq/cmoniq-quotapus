@@ -33,6 +33,7 @@ import { realpathSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import { QUOTAPUS_SYNC_ACTIVITY_LEVEL, runSyncActivityCommand } from "./activity-command.js"
 import { QUOTAPUS_ADVISE_LEVEL, runAdviseCommand } from "./advise-command.js"
+import { QUOTAPUS_FIT_LEVEL, runFitCommand } from "./fit-command.js"
 import { QUOTAPUS_SYNC_QUOTA_LEVEL, runSyncQuotaCommand } from "./sync-quota-command.js"
 import {
   asksForUsage,
@@ -42,7 +43,8 @@ import {
   type LevelNode,
 } from "./cli-levels.js"
 import { configRefusal, keyRefusal, startRefusal, unknownWordRefusal } from "./cli-refusals.js"
-import { DEFAULT_CONFIG_PATH, loadConfig } from "./config.js"
+import { formatRootUsage } from "./cli-usage.js"
+import { loadConfig } from "./config.js"
 import { closeLogger, startLogger } from "./logger.js"
 import { defaultQuotapusConfigPath, runLifecycleCommand } from "./lifecycle-commands.js"
 import { showLimits } from "./limits-command.js"
@@ -63,47 +65,11 @@ import { QUOTAPUS_UNRESERVED_LEVEL, runUnreservedCommand } from "./unreserved-co
 import { uninstallCommand } from "./uninstall-command.js"
 import { VERSION } from "./version.js"
 
-/** The commands of the tool. */
-const USAGE = [
-  `quotapus ${VERSION} - the gateway of the model calls of the tools`,
-  "",
-  "usage:",
-  "  quotapus serve [--config <path>]   serve the calls of the tools",
-  "  quotapus check [--config <path>]   tell whether the process could start",
-  "  quotapus limits [--config <path>] [--history] [--summary] [--subscription <id>] [--since <iso>] [--until <iso>] [--limit <n>] [--json]",
-  "                                     tell the room left, recorded history, or burn-rate summary in the subscriptions",
-  "  quotapus advise [dismiss] [--config <path>] [--subscription <id>...] [--all-pools] [--json]",
-  "                                     recommend which subscription pool to use (or dismiss switch nudges)",
-  "  quotapus unreserved <add|list|remove> [options]",
-  "                                     manage one-off unreserved calendar windows",
-  "  quotapus sync-activity [--machine <id>] [--subscription <id>] [--dry-run] [--json]",
-  "                                     push hour-truncated local activity timestamps",
-  "  quotapus sync-quota [install|uninstall] [--provider <google|openai>...] [--from-claude-statusline] [--from-claude-stream-json] [--print-status] [--dry-run] [--json]",
-  "                                     collect local CLI/Claude quotas or install periodic workstation sync",
-  "  quotapus init [--config <path>] [--yes] [--force] [--json]",
-  "                                     write starter config, register quotapus, and install bundled skills",
-  "  quotapus update [--config <path>] [--json]",
-  "                                     refresh quotapus registry entry and bundled skills from the active config",
-  "  quotapus doctor [--config <path>] [--json]",
-  "                                     check config, secret reference, tools registry, and bundled skills",
-  "  quotapus uninstall [--config <path>] [--purge] [--json]",
-  "                                     remove bundled skills and unregister quotapus from the machine",
-  "  quotapus telemetry [status|preview|enable|mute|disable|reset-id] [--json]",
-  "                                     inspect, preview, enable, mute, disable, or rotate optional anonymous telemetry",
-  "  quotapus feedback [--rating 1-5] [--category <cat>] [--summary <text>] [--origin human|agent_assisted] [--dry-run|--send] [--json]",
-  "                                     preview (default) or send redacted voluntary product feedback",
-  "  quotapus help | --help | -h        print this usage",
-  "  quotapus version | --version | -V  print the version",
-  "",
-  "the configuration of the process:",
-  `  ${DEFAULT_CONFIG_PATH} (or the path of --config, or $QUOTAPUS_CONFIG)`,
-].join("\n")
-
 /** The levels of the command line of the tool. */
 const LEVELS: LevelNode = {
   name: "quotapus",
   summary: "the gateway of the model calls of the tools",
-  usage: USAGE,
+  usage: formatRootUsage({ showAll: false }),
   flags: [],
   children: [
     {
@@ -128,6 +94,7 @@ const LEVELS: LevelNode = {
       children: [],
     },
     QUOTAPUS_ADVISE_LEVEL,
+    QUOTAPUS_FIT_LEVEL,
     QUOTAPUS_UNRESERVED_LEVEL,
     QUOTAPUS_SYNC_ACTIVITY_LEVEL,
     QUOTAPUS_SYNC_QUOTA_LEVEL,
@@ -164,8 +131,8 @@ const LEVELS: LevelNode = {
     {
       name: "help",
       summary: "print the usage of the tool",
-      usage: "",
-      flags: [],
+      usage: "[--all]",
+      flags: ["--all"],
       children: [],
     },
     {
@@ -210,7 +177,11 @@ async function run(argv: string[]): Promise<number> {
   }
   const rest = argv.slice(resolved.path.length)
   if (asksForUsage(rest)) {
-    printResult(levelUsage("quotapus", resolved.path, resolved.level))
+    if (resolved.path.length === 0) {
+      printResult(formatRootUsage({ showAll: rest.includes("--all"), env: process.env }))
+    } else {
+      printResult(levelUsage("quotapus", resolved.path, resolved.level))
+    }
     return 0
   }
   const unknownFlag = unknownFlagOf(resolved.level, rest)
@@ -223,7 +194,7 @@ async function run(argv: string[]): Promise<number> {
   }
   const command = resolved.path[0]
   if (command === undefined || command === "help") {
-    printResult(USAGE)
+    printResult(formatRootUsage({ showAll: rest.includes("--all"), env: process.env }))
     return 0
   }
   if (command === "version") {
@@ -249,6 +220,9 @@ async function run(argv: string[]): Promise<number> {
   }
   if (command === "advise") {
     return await runAdviseCommand(resolved.path[1], rest, explicitConfigPathOf(argv))
+  }
+  if (command === "fit") {
+    return await runFitCommand(rest, explicitConfigPathOf(argv))
   }
 
   reportNote("quotapus starts the command of the command line", "quotapus.run.started", { command })

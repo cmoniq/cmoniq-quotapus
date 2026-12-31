@@ -1,8 +1,8 @@
 /**
- * Tests for Track 2 turnkey workstation quota freshness (SRQ-QTP-026):
+ * Tests for Track 2 turnkey workstation quota freshness (SRQ-QTP-026, WF-QTP-03, WF-QTP-07):
  * - Graceful CLI collector auto-detection in `quotapus sync-quota`
- * - `quotapus sync-quota install|uninstall` (Linux systemd + macOS launchd + non-destructive Claude statusLine)
- * - Automatic schedule/statusLine cleanup on `quotapus uninstall`
+ * - `quotapus sync-quota install|uninstall` (Linux systemd + macOS launchd; IDE-agnostic, never touches ~/.claude/settings.json)
+ * - Automatic schedule cleanup on `quotapus uninstall`
  * - `quotapus doctor` `quota-freshness` and `rizzstructions` checks
  */
 
@@ -13,7 +13,6 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, it } from "node:test"
 import {
-  QUOTAPUS_CLAUDE_STATUSLINE_COMMAND,
   QuotapusServer,
   SYSTEMD_TIMER_ON_ACTIVE_MINUTES,
   SYSTEMD_TIMER_ON_BOOT_MINUTES,
@@ -257,37 +256,34 @@ describe("SRQ-QTP-026: turnkey workstation quota freshness and doctor checks", (
     }
   })
 
-  it("wires Claude Code statusLine non-destructively and cleans up on sync-quota uninstall and quotapus uninstall", async () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "quotapus-claude-sl-"))
+  it("stays strictly IDE-agnostic: refuses --claude-statusline with migration hint, never edits ~/.claude/settings.json, and cleans schedule on uninstall", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "quotapus-ide-agnostic-"))
     const env = makeSandboxEnv(tempDir)
     const settingsPath = join(env.CLAUDE_CONFIG_DIR!, "settings.json")
     const configPath = join(env.XDG_CONFIG_HOME!, "quotapus", "config.json")
     try {
       mkdirSync(env.CLAUDE_CONFIG_DIR!, { recursive: true })
-      writeFileSync(settingsPath, `${JSON.stringify({ theme: "dark" }, null, 2)}\n`, "utf8")
+      const originalSettings = `${JSON.stringify({ theme: "dark", statusLine: { type: "command", command: "my-custom-status" } }, null, 2)}\n`
+      writeFileSync(settingsPath, originalSettings, "utf8")
 
-      const first = installSyncQuotaSchedule({ yes: true, claudeStatusLine: true, platform: "linux", env, runCmd: OK_CMD })
+      // Retired --claude-statusline flag fails loudly with exit 2 and names ide-adapter migration command.
+      const retired = await runCli(["sync-quota", "install", "--yes", "--claude-statusline"], env)
+      assert.equal(retired.code, 2)
+      assert.match(retired.stderr, /Migration:.*ide-adapter quota wire --ide claude-code/)
+      assert.equal(readFileSync(settingsPath, "utf8"), originalSettings)
+
+      // Schedule install/uninstall and full quotapus uninstall clean timer units without touching ~/.claude/settings.json.
+      const first = installSyncQuotaSchedule({ yes: true, platform: "linux", env, runCmd: OK_CMD })
       assert.equal(first.ok, true)
-      if (!first.ok) return
-      assert.equal(first.result.claudeStatusLine, "written")
-      const wiredJson = JSON.parse(readFileSync(settingsPath, "utf8")) as { theme: string; statusLine?: { command: string } }
-      assert.equal(wiredJson.theme, "dark")
-      assert.equal(wiredJson.statusLine?.command, QUOTAPUS_CLAUDE_STATUSLINE_COMMAND)
-
-      const second = installSyncQuotaSchedule({ yes: true, claudeStatusLine: true, platform: "linux", env, runCmd: OK_CMD })
-      assert.equal(second.ok, true)
-      if (second.ok) assert.equal(second.result.claudeStatusLine, "unchanged")
+      assert.equal(readFileSync(settingsPath, "utf8"), originalSettings)
 
       const cliUninstall = await runCli(["sync-quota", "uninstall", "--json"], env)
       assert.equal(cliUninstall.code, 0, cliUninstall.stderr)
-      const cliReport = JSON.parse(cliUninstall.stdout) as { filesRemoved: string[]; claudeStatusLineRemoved: boolean }
+      const cliReport = JSON.parse(cliUninstall.stdout) as { filesRemoved: string[] }
       assert.equal(cliReport.filesRemoved.length, 2)
-      assert.equal(cliReport.claudeStatusLineRemoved, true)
-      const afterCli = JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>
-      assert.equal(afterCli.theme, "dark")
-      assert.equal(afterCli.statusLine, undefined)
+      assert.equal(readFileSync(settingsPath, "utf8"), originalSettings)
 
-      installSyncQuotaSchedule({ yes: true, claudeStatusLine: true, platform: "linux", env, runCmd: OK_CMD })
+      installSyncQuotaSchedule({ yes: true, platform: "linux", env, runCmd: OK_CMD })
       const uninstallCmds: string[] = []
       const fullUninstall = runUninstall({
         configPath,
@@ -298,20 +294,9 @@ describe("SRQ-QTP-026: turnkey workstation quota freshness and doctor checks", (
         },
       })
       assert.equal(fullUninstall.scheduleRemoved.length, 2)
-      assert.equal(fullUninstall.claudeStatusLineRemoved, true)
       assert.ok(uninstallCmds.some((c) => c.includes("disable --now quotapus-sync-quota.timer")))
       assert.ok(uninstallCmds.some((c) => c.includes("daemon-reload")))
-      assert.equal((JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, unknown>).statusLine, undefined)
-
-      // Custom user statusLine is never overwritten by install and never removed by uninstall.
-      const customRaw = `${JSON.stringify({ statusLine: { type: "command", command: "my-custom-status" } }, null, 2)}\n`
-      writeFileSync(settingsPath, customRaw, "utf8")
-      const refusedCustom = installSyncQuotaSchedule({ yes: true, claudeStatusLine: true, platform: "linux", env, runCmd: OK_CMD })
-      assert.equal(refusedCustom.ok, false)
-      assert.equal(readFileSync(settingsPath, "utf8"), customRaw)
-      const safeUninstall = runUninstall({ configPath, env, runCmd: OK_CMD })
-      assert.equal(safeUninstall.claudeStatusLineRemoved, false)
-      assert.equal(readFileSync(settingsPath, "utf8"), customRaw)
+      assert.equal(readFileSync(settingsPath, "utf8"), originalSettings)
 
       // Default command runner passes options.env (isolated PATH) rather than host process.env.
       const sentinelBin = join(tempDir, "sentinel-bin")

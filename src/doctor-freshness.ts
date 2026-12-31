@@ -106,12 +106,6 @@ export function checkQuotaFreshnessDoctor(options: {
   const schedule = describeScheduleStatus(setup.scheduleInstalled, setup.scheduleTimerState)
   const scheduleSummary = schedule.summary
   const timerBroken = schedule.remediation !== undefined
-  const claudeSummary =
-    setup.claudeStatusLine === "quotapus"
-      ? "claude statusLine wired"
-      : setup.claudeStatusLine === "custom"
-        ? "custom claude statusLine"
-        : "claude statusLine not wired"
 
   const remoteGateway = detectConfiguredRemoteUrl(options.env)
   if (remoteGateway) {
@@ -119,7 +113,7 @@ export function checkQuotaFreshnessDoctor(options: {
     return {
       name: "quota-freshness",
       ok: !timerBroken,
-      detail: `remote gateway configured at ${remoteGateway.url} (via ${remoteGateway.source}); snapshots are stored on the remote server (${cliSummary}; ${scheduleSummary}; ${claudeSummary})`,
+      detail: `remote gateway configured at ${remoteGateway.url} (via ${remoteGateway.source}); snapshots are stored on the remote server (${cliSummary}; ${scheduleSummary})`,
       ...(schedule.remediation
         ? { remediation: schedule.remediation }
         : needsSetup
@@ -133,7 +127,7 @@ export function checkQuotaFreshnessDoctor(options: {
     return {
       name: "quota-freshness",
       ok: !timerBroken,
-      detail: `no reported provider snapshots in ${options.stateDir} yet (${cliSummary}; ${scheduleSummary}; ${claudeSummary})`,
+      detail: `no reported provider snapshots in ${options.stateDir} yet (${cliSummary}; ${scheduleSummary})`,
       ...(schedule.remediation
         ? { remediation: schedule.remediation }
         : needsSetup
@@ -172,7 +166,7 @@ export function checkQuotaFreshnessDoctor(options: {
   return {
     name: "quota-freshness",
     ok: !timerBroken,
-    detail: `fresh snapshots: ${fresh.join(", ")}${staleSuffix} (${scheduleSummary}; ${claudeSummary})`,
+    detail: `fresh snapshots: ${fresh.join(", ")}${staleSuffix} (${scheduleSummary})`,
     ...(schedule.remediation
       ? { remediation: schedule.remediation }
       : !setup.scheduleInstalled && detectedClis.length > 0

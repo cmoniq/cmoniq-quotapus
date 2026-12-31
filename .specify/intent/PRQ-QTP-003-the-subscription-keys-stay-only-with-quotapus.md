@@ -2,7 +2,7 @@
 title: "PRQ-QTP-003 — The subscription keys stay only with quotapus"
 draft_state: ai-generated
 verified: 2026-12-05
-ai_reason: "Written from the requirements that Simon approved on 2026-12-05 (draft v4 with his correction of SRQ-QTP-008), but not yet reviewed as a page."
+ai_reason: "Written from the requirements that the developer approved on 2026-12-05 (draft v4 with his correction of SRQ-QTP-008), but not yet reviewed as a page."
 ---
 
 # PRQ-QTP-003 — The subscription keys stay only with quotapus
@@ -21,8 +21,8 @@ usage of quotapus.
 ## Scope
 
 **In scope:** the configurations, the logs and the answers of quotapus and of the tools. **Absolute
-prohibition:** no tool configuration contains a subscription key. **Deferred by Simon:** an agent that reads
-the secrets store itself can read every secret (Simon, 2026-12-05: *"we defer that to later"*).
+prohibition:** no tool configuration contains a subscription key. **Deferred by the developer:** an agent that reads
+the secrets store itself can read every secret (the developer, 2026-12-05: *"we defer that to later"*).
 
 ## Success evidence
 

@@ -1,5 +1,6 @@
+/** CLI command and extension-seam tests for quotapus (WF-QTP-05). */
 import assert from "node:assert/strict"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { test } from "node:test"
@@ -47,6 +48,7 @@ const LEVELS: readonly (readonly string[])[] = [
   ["check"],
   ["limits"],
   ["advise"],
+  ["fit"],
   ["advise", "dismiss"],
   ["unreserved"],
   ["sync-activity"],
@@ -221,4 +223,90 @@ test("quotapus uninstall removes only the quotapus registry entry and keeps conf
   assert.deepEqual(purgeReport.kept, [])
   assert.deepEqual(purgeReport.purged, [configPath])
   assert.equal(existsSync(configPath), false)
+})
+
+test("quotapus --help hides multi-machine commands in solo mode and reveals them with --all or remote/Pro config", async () => {
+  const soloHome = join(scratch, "help-solo-home")
+  const soloEnv = {
+    HOME: soloHome,
+    XDG_CONFIG_HOME: join(soloHome, ".config"),
+    XDG_DATA_HOME: join(soloHome, ".local", "share"),
+    CMONIQ_TOOLS_FILE: join(soloHome, ".config", "cmoniq", "cmoniq-tools.json"),
+    QUOTAPUS_REMOTE_URL: "",
+    QUOTAPUS_EXTENSION: "",
+  }
+
+  // Default solo help omits unreserved and sync-activity while listing all local solo commands.
+  const soloHelp = await runCli(["--help"], soloEnv)
+  assert.equal(soloHelp.code, 0, soloHelp.stderr)
+  for (const cmd of ["init", "doctor", "check", "serve", "limits", "advise", "sync-quota", "update", "uninstall"]) {
+    assert.match(soloHelp.stdout, new RegExp(`quotapus ${cmd}\\b`), `expected solo command ${cmd} in --help`)
+  }
+  assert.doesNotMatch(soloHelp.stdout, /\bunreserved\b/)
+  assert.doesNotMatch(soloHelp.stdout, /\bsync-activity\b/)
+
+  // Explicit --help --all and help --all reveal both commands.
+  const allFlagHelp = await runCli(["--help", "--all"], soloEnv)
+  assert.equal(allFlagHelp.code, 0, allFlagHelp.stderr)
+  assert.match(allFlagHelp.stdout, /quotapus unreserved\b/)
+  assert.match(allFlagHelp.stdout, /quotapus sync-activity\b/)
+
+  const helpAllCmd = await runCli(["help", "--all"], soloEnv)
+  assert.equal(helpAllCmd.code, 0, helpAllCmd.stderr)
+  assert.match(helpAllCmd.stdout, /quotapus unreserved\b/)
+  assert.match(helpAllCmd.stdout, /quotapus sync-activity\b/)
+
+  // QUOTAPUS_REMOTE_URL reveals both commands automatically.
+  const remoteUrlHelp = await runCli(["--help"], {
+    ...soloEnv,
+    QUOTAPUS_REMOTE_URL: "https://quotapus.example.com",
+  })
+  assert.equal(remoteUrlHelp.code, 0, remoteUrlHelp.stderr)
+  assert.match(remoteUrlHelp.stdout, /quotapus unreserved\b/)
+  assert.match(remoteUrlHelp.stdout, /quotapus sync-activity\b/)
+
+  // ~/.config/quotapus/remote.env reveals both commands automatically when QUOTAPUS_REMOTE_URL is unset.
+  const remoteEnvHome = join(scratch, "help-remote-env-home")
+  const remoteEnvDir = join(remoteEnvHome, ".config", "quotapus")
+  mkdirSync(remoteEnvDir, { recursive: true })
+  writeFileSync(join(remoteEnvDir, "remote.env"), "QUOTAPUS_REMOTE_URL=https://remote.example.com\n", "utf8")
+  const remoteFileHelp = await runCli(["--help"], {
+    HOME: remoteEnvHome,
+    XDG_CONFIG_HOME: join(remoteEnvHome, ".config"),
+    XDG_DATA_HOME: join(remoteEnvHome, ".local", "share"),
+    CMONIQ_TOOLS_FILE: join(remoteEnvHome, ".config", "cmoniq", "cmoniq-tools.json"),
+    QUOTAPUS_EXTENSION: "",
+  })
+  assert.equal(remoteFileHelp.code, 0, remoteFileHelp.stderr)
+  assert.match(remoteFileHelp.stdout, /quotapus unreserved\b/)
+  assert.match(remoteFileHelp.stdout, /quotapus sync-activity\b/)
+
+  // quotapus-pro registered in cmoniq-tools.json reveals both commands automatically.
+  const proHome = join(scratch, "help-pro-home")
+  const proToolsPath = join(proHome, ".config", "cmoniq", "cmoniq-tools.json")
+  mkdirSync(join(proHome, ".config", "cmoniq"), { recursive: true })
+  writeFileSync(
+    proToolsPath,
+    JSON.stringify({ version: 1, tools: { "quotapus-pro": { enabled: true } } }),
+    "utf8",
+  )
+  const proHelp = await runCli(["--help"], {
+    ...soloEnv,
+    HOME: proHome,
+    XDG_CONFIG_HOME: join(proHome, ".config"),
+    XDG_DATA_HOME: join(proHome, ".local", "share"),
+    CMONIQ_TOOLS_FILE: proToolsPath,
+  })
+  assert.equal(proHelp.code, 0, proHelp.stderr)
+  assert.match(proHelp.stdout, /quotapus unreserved\b/)
+  assert.match(proHelp.stdout, /quotapus sync-activity\b/)
+
+  // Direct invocation of unreserved and sync-activity works identically in solo mode.
+  const unreservedHelp = await runCli(["unreserved", "--help"], soloEnv)
+  assert.equal(unreservedHelp.code, 0, unreservedHelp.stderr)
+  assert.match(unreservedHelp.stdout, /quotapus unreserved/)
+
+  const syncActivityHelp = await runCli(["sync-activity", "--help"], soloEnv)
+  assert.equal(syncActivityHelp.code, 0, syncActivityHelp.stderr)
+  assert.match(syncActivityHelp.stdout, /quotapus sync-activity/)
 })

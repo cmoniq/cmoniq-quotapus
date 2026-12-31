@@ -1,6 +1,6 @@
 /**
  * Tests for dismissible subscription-advice nudges and best-effort machine-state
- * publication from quotapus to local rizzstructions (SRQ-QTP-025).
+ * publication from quotapus to local rizzstructions (SRQ-QTP-025, WF-QTP-02).
  */
 
 import assert from "node:assert/strict"

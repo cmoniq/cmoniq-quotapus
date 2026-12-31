@@ -16,12 +16,9 @@ import type { ParseResult } from "./task-selector.js"
 import { VERSION } from "./version.js"
 
 export {
-  formatClaudeStatusLine,
   parseAgyUsageOutput,
-  parseClaudeStatusLineInput,
   parseCodexRateLimitsResult,
 } from "./quota-parsers.js"
-export type { ClaudeStatusLineParseResult } from "./quota-parsers.js"
 
 /** Default CLI collector timeout in milliseconds. */
 export const DEFAULT_COLLECTOR_TIMEOUT_MS = 15_000

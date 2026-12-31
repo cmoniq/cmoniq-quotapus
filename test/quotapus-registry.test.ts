@@ -1,5 +1,5 @@
 /**
- * The tests of the entry of quotapus in the registry of the tools of the machine.
+ * The tests of the entry of quotapus in the registry of the tools of the machine (WF-QTP-01).
  *
  * Every test writes into a registry of its own: the registry of the machine belongs to the
  * person who runs the tests, and the entry of quotapus belongs to the quotapus of this machine.

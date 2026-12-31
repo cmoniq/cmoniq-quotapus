@@ -1,6 +1,6 @@
 /**
  * Tests for general per-subscription / per-pool `fiveHourMax` startup config validation and
- * `GET /limits` / `quotapus limits --json` enrichment without `batchRooms` (SRQ-QTP-031).
+ * `GET /limits` / `quotapus limits --json` enrichment without `batchRooms` (SRQ-QTP-031, WF-QTP-02).
  */
 
 import assert from "node:assert/strict"

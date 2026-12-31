@@ -1,5 +1,5 @@
 /**
- * Tests for Track 4 burn-rate and projected-waste quota history analytics (SRQ-QTP-027):
+ * Tests for Track 4 burn-rate and projected-waste quota history analytics (SRQ-QTP-027, WF-QTP-02):
  * - Per-pool burn rate, projected unused room, depletion time, and pace classification
  * - Reset boundaries, resetAt jitter tolerance, and small rounding bounce suppression
  * - Honest insufficient_history guard and confidence tiers

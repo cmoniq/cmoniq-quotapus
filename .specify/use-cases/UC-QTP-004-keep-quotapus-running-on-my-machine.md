@@ -2,7 +2,7 @@
 title: "UC-QTP-004 — Keep quotapus running on my machine"
 draft_state: ai-generated
 verified: 2026-12-05
-ai_reason: "Written from the requirements that Simon approved on 2026-12-05 (draft v4 with his correction of SRQ-QTP-008), but not yet reviewed as a page."
+ai_reason: "Written from the requirements that the developer approved on 2026-12-05 (draft v4 with his correction of SRQ-QTP-008), but not yet reviewed as a page."
 ---
 
 # UC-QTP-004 — Keep quotapus running on my machine
@@ -16,8 +16,8 @@ ai_reason: "Written from the requirements that Simon approved on 2026-12-05 (dra
 
 ## Story
 
-Simon sets up a new machine. The tools should find quotapus without anybody starting it by hand, and without the
-startup script (Simon, 2026-11-30: *"no process shall ever rely on the startup script"*).
+the developer sets up a new machine. The tools should find quotapus without anybody starting it by hand, and without the
+startup script (the developer, 2026-11-30: *"no process shall ever rely on the startup script"*).
 
 ## Actors
 

@@ -1,5 +1,5 @@
 /**
- * The lines of quotapus: the outcome line of a call and the failure that ends one.
+ * The lines of quotapus: the outcome line of a call and the failure that ends one (WF-QTP-01).
  *
  * Every test writes its archive in the scratch of the tests: the archive of the machine is
  * never written by a test.

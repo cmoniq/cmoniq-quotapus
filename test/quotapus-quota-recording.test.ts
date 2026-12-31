@@ -1,7 +1,7 @@
 /**
  * Tests for multi-provider quota snapshot ingestion, staleness/reset evaluation,
  * append-only JSONL history, cmon-logging recording, and HTTP history queries
- * (SRQ-QTP-008, SRQ-QTP-018, SRQ-QTP-022).
+ * (SRQ-QTP-008, SRQ-QTP-018, SRQ-QTP-022, WF-QTP-03).
  */
 
 import assert from "node:assert/strict"

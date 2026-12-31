@@ -1,10 +1,9 @@
 /**
- * Pure parsers for local provider quota formats (SRQ-QTP-023).
+ * Pure parsers for local provider CLI quota formats (SRQ-QTP-023).
  *
  * Normalizes outputs from:
  * - Google Antigravity CLI (`agy usage --json`) -> subscription "google"
  * - OpenAI Codex CLI (`codex app-server` `account/rateLimits/read`) -> subscription "openai"
- * - Claude Code statusLine stdin JSON (`rate_limits.{five_hour,seven_day}`) -> subscription "claude"
  *
  * Strips workspace paths, account identifiers, upsell copy, and prompt fields so only
  * normalized quota shares and reset timestamps leave the workstation (PRQ-BRD-003).
@@ -15,12 +14,6 @@ import type { ParseResult } from "./task-selector.js"
 
 /** Epoch-zero placeholder emitted by some CLIs for an unstarted rolling window. */
 const EPOCH_ZERO_MS = 0
-
-/** Result of parsing a Claude Code statusLine stdin payload. */
-export type ClaudeStatusLineParseResult =
-  | { readonly ok: true; readonly empty: true; readonly reason: string }
-  | { readonly ok: true; readonly empty: false; readonly snapshot: QuotaSnapshotInput }
-  | { readonly ok: false; readonly reason: string }
 
 /** Parse `agy usage --json` stdout into a normalized Google quota snapshot. */
 export function parseAgyUsageOutput(
@@ -192,92 +185,6 @@ export function parseCodexRateLimitsResult(
       windows,
     },
   }
-}
-
-/**
- * Parse Claude Code `statusLine` stdin JSON (`rate_limits.{five_hour,seven_day}`).
- *
- * Strictly extracts only numeric percentages and reset timestamps (dropping cwd, workspace,
- * transcript_path, and any other metadata). Returns `{ ok: true, empty: true }` when
- * `rate_limits` is absent (normal before a session's first API turn or with raw API keys).
- */
-export function parseClaudeStatusLineInput(
-  rawText: string,
-  readAt: string,
-  sourceMachine?: string,
-): ClaudeStatusLineParseResult {
-  const parsed = parseJsonText(rawText, "Claude statusLine stdin")
-  if (!parsed.ok) return parsed
-  if (!isRecord(parsed.value)) {
-    return { ok: false, reason: "Claude statusLine stdin payload must be a JSON object" }
-  }
-
-  const rateLimits = parsed.value.rate_limits
-  if (rateLimits === undefined || rateLimits === null) {
-    return { ok: true, empty: true, reason: "no rate_limits present in Claude statusLine payload" }
-  }
-  if (!isRecord(rateLimits)) {
-    return { ok: false, reason: "Claude statusLine rate_limits must be an object" }
-  }
-
-  const windows: ReportedQuotaWindow[] = []
-  const pairs: readonly [string, string][] = [
-    ["five_hour", "5h"],
-    ["seven_day", "week"],
-  ]
-  for (const [field, windowName] of pairs) {
-    const bucket = rateLimits[field]
-    if (bucket === undefined || bucket === null) continue
-    if (!isRecord(bucket)) {
-      return { ok: false, reason: `Claude statusLine rate_limits.${field} must be an object` }
-    }
-    const usedPct = finiteNumber(bucket.used_percentage)
-    if (usedPct === undefined || usedPct < 0) {
-      return {
-        ok: false,
-        reason: `Claude statusLine rate_limits.${field}.used_percentage is invalid: ${JSON.stringify(bucket.used_percentage)}`,
-      }
-    }
-    const resetAt = parseOptionalResetTimestamp(bucket.resets_at)
-    if (!resetAt.ok) return resetAt
-    const shareLeft = roundShare(clampShare(1 - usedPct / 100))
-    if (resetAt.value === undefined && shareLeft < 1) {
-      return {
-        ok: false,
-        reason: `Claude statusLine rate_limits.${field} has shareLeft=${shareLeft} without resets_at`,
-      }
-    }
-    windows.push({
-      model: "general",
-      window: windowName,
-      shareLeft,
-      ...(resetAt.value !== undefined ? { resetAt: resetAt.value } : {}),
-    })
-  }
-
-  if (windows.length === 0) {
-    return { ok: true, empty: true, reason: "Claude statusLine rate_limits contained no populated windows" }
-  }
-
-  return {
-    ok: true,
-    empty: false,
-    snapshot: {
-      subscription: "claude",
-      label: "Claude",
-      source: "claude-statusline",
-      ...(sourceMachine ? { sourceMachine } : {}),
-      readAt,
-      windows,
-    },
-  }
-}
-
-/** Format a concise single-line status string for Claude Code's TUI status bar. */
-export function formatClaudeStatusLine(windows: readonly ReportedQuotaWindow[]): string {
-  if (windows.length === 0) return ""
-  const parts = windows.map((window) => `${window.window}: ${Math.round(window.shareLeft * 100)}% left`)
-  return `Claude ${parts.join(" | ")}`
 }
 
 function modelFromAgyBucket(rawId: unknown, fallbackGroup: string): string {

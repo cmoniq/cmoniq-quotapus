@@ -2,6 +2,25 @@
 
 All notable changes to `@cmoniq/cmoniq-quotapus` are documented in this file.
 
+## 0.10.0 - 2026-12-31
+
+### Breaking
+
+- `quotapus` no longer reads the formats of Claude Code itself; `ide-adapter` 0.20.0 does that now. The flags `--from-claude-statusline`, `--from-claude-stream-json` and `--print-status` of `sync-quota` and the flag `--claude-statusline` of `sync-quota install` are gone. They exit with code 2 and name the command that replaces them.
+  To move a status line that `quotapus` had set up, install `@cmoniq/cmoniq-ide-adapter` and run `ide-adapter quota wire --ide claude-code`. If you changed the command of the status line yourself, `wire` leaves it alone, so replace the command by hand.
+- `quotapus uninstall` and `quotapus sync-quota uninstall` leave the status line of Claude Code in place. Remove it with `ide-adapter quota unwire --ide claude-code`.
+- The package no longer exports the functions, types and constants for Claude Code, such as `parseClaudeStatusLineInput`, `streamClaudeStreamJson` and `claudeSettingsPath`. The parsers have the same names in `@cmoniq/cmoniq-ide-adapter`; `claudeSettingsPath` is called `claudeQuotaSettingsPath` there.
+
+### Added
+
+- `quotapus fit` tells before a task starts whether it fits into the room that is left in a subscription. The answer is `allow`, `refuse_fit` or `unknown`, with other subscriptions that have enough room. The estimate comes from earlier tasks, from a size (`S` to `XL`) or from your own number of tokens. The exit code is 0 for all three answers, so scripts should read the answer with `--json`.
+- The gateway offers the same check over HTTP as `POST /v1/fit`. It learns from finished tasks through `POST /v1/usage/sessions` and `POST /v1/estimates/observations`, and `GET /v1/estimates/calibration` shows what it has learned. The optional setting `taskEstimation` adjusts the estimates.
+- `quotapus sync-quota --from-stdin` takes the limits of any subscription as JSON, so you can connect a source of your own.
+
+### Changed
+
+- `quotapus --help` shows the commands for several computers only when you have set up such a connection. `quotapus help --all` always shows every command.
+
 ## 0.9.0 - 2026-12-31
 
 ### added

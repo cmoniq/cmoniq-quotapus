@@ -131,12 +131,9 @@ export {
   DEFAULT_COLLECTOR_TIMEOUT_MS,
   collectAgyQuota,
   collectCodexQuota,
-  formatClaudeStatusLine,
   parseAgyUsageOutput,
-  parseClaudeStatusLineInput,
   parseCodexRateLimitsResult,
 } from "./quota-collectors.js"
-export type { ClaudeStatusLineParseResult } from "./quota-collectors.js"
 export { handleQuotaRoute } from "./quota-routes.js"
 export type { QuotaRouteOptions } from "./quota-routes.js"
 export { CLI_QUOTA_PROVIDERS, QUOTAPUS_SYNC_QUOTA_LEVEL, runSyncQuotaCommand } from "./sync-quota-command.js"
@@ -151,11 +148,9 @@ export {
   LAUNCHD_SYNC_LABEL,
   MAX_SYNC_INTERVAL_MINUTES,
   MIN_SYNC_INTERVAL_MINUTES,
-  QUOTAPUS_CLAUDE_STATUSLINE_COMMAND,
   SYSTEMD_SYNC_UNIT_NAME,
   SYSTEMD_TIMER_ON_ACTIVE_MINUTES,
   SYSTEMD_TIMER_ON_BOOT_MINUTES,
-  claudeSettingsPath,
   defaultRemoteEnvPath,
   detectConfiguredRemoteUrl,
   detectQuotaCollectorBinaries,
@@ -163,7 +158,6 @@ export {
   inspectSystemdSyncTimer,
   isExecutableAvailable,
   installSyncQuotaSchedule,
-  readClaudeStatusLineState,
   renderLaunchdSyncPlist,
   renderSystemdSyncService,
   renderSystemdSyncTimer,
@@ -196,12 +190,6 @@ export {
 } from "./five-hour-max.js"
 export type { FiveHourMaxValidationResult } from "./five-hour-max.js"
 export {
-  createClaudeStreamJsonAccumulator,
-  parseClaudeStreamJsonInput,
-  streamClaudeStreamJson,
-} from "./claude-stream-parser.js"
-export type { ClaudeStreamJsonAccumulator } from "./claude-stream-parser.js"
-export {
   DRAIN_LATCHES_FILENAME,
   drainLatchesPath,
   findMatchingDrainLatch,
@@ -210,9 +198,11 @@ export {
 } from "./advise-drain-latch.js"
 export type { DrainLatchEntry } from "./advise-drain-latch.js"
 export {
-  MAX_STATUSLINE_STDIN_BYTES,
-  MAX_STREAM_JSON_STDIN_BYTES,
-} from "./sync-quota-claude.js"
+  MAX_STDIN_SNAPSHOT_BYTES,
+  parseStdinQuotaSnapshot,
+  runStdinQuotaSync,
+} from "./sync-quota-stdin.js"
+export type { ParseStdinSnapshotOptions } from "./sync-quota-stdin.js"
 export {
   DEFAULT_MAX_LEASE_TTL_SECONDS,
   DEFAULT_MIN_LEASE_TTL_SECONDS,
@@ -373,6 +363,11 @@ export type {
 } from "./rizzstructions-publish.js"
 export { answerAdviseDismissRoute, answerAdviseRoute, computeCurrentAdvice } from "./advise-route.js"
 export { QUOTAPUS_ADVISE_LEVEL, runAdviseCommand } from "./advise-command.js"
+export * from "./task-observation-store.js"
+export * from "./task-estimator.js"
+export * from "./fit.js"
+export * from "./fit-route.js"
+export { QUOTAPUS_FIT_LEVEL, runFitCommand } from "./fit-command.js"
 export { readLimits } from "./limits.js"
 export type {
   LimitsAnswer,

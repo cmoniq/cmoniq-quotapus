@@ -2,11 +2,11 @@
  * Workstation quota collector detection, inspection, and OS schedule templates (SRQ-QTP-026).
  *
  * Pure helpers and template renderers shared by `sync-quota-install.ts` and `doctor-freshness.ts`:
- * detects installed `agy` / `codex` binaries, inspects Claude Code `statusLine` ownership,
- * and renders Linux `systemd --user` units and macOS `launchd` LaunchAgent plists.
+ * detects installed `agy` / `codex` binaries and renders Linux `systemd --user` units and
+ * macOS `launchd` LaunchAgent plists.
  */
 
-import { accessSync, constants, existsSync, readFileSync } from "node:fs"
+import { accessSync, constants, existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { xdgConfigHome } from "@cmoniq/cmoniq-config"
@@ -39,17 +39,13 @@ export const SYSTEMD_TIMER_ON_ACTIVE_MINUTES = 1
 /** Managed macOS `launchd` LaunchAgent label. */
 export const LAUNCHD_SYNC_LABEL = "eu.cmoniq.quotapus.sync-quota"
 
-/** Canonical Claude Code `statusLine` command managed by quotapus when `--claude-statusline` is opted in. */
-export const QUOTAPUS_CLAUDE_STATUSLINE_COMMAND =
-  "quotapus sync-quota --from-claude-statusline --print-status"
-
 /** Detected presence of a local quota collector CLI binary on PATH. */
 export interface DetectedCollectorBinary {
   readonly bin: string
   readonly available: boolean
 }
 
-/** Summary of local quota collector binaries and installed freshness hooks. */
+/** Summary of local quota collector binaries and installed periodic schedule. */
 export interface SyncQuotaSetupInspection {
   readonly collectors: {
     readonly google: DetectedCollectorBinary
@@ -58,8 +54,6 @@ export interface SyncQuotaSetupInspection {
   readonly scheduleInstalled: boolean
   readonly schedulePaths: readonly string[]
   readonly scheduleTimerState?: SystemdTimerState
-  readonly claudeStatusLine: "quotapus" | "custom" | "absent"
-  readonly claudeSettingsPath: string
 }
 
 /** Sanitized non-loopback remote quotapus gateway discovered from env or `remote.env`. */
@@ -71,13 +65,6 @@ export interface ConfiguredRemoteGateway {
 /** Resolve the user's home directory from `env.HOME` or OS fallback. */
 export function resolveUserHome(env: NodeJS.ProcessEnv = process.env): string {
   return env.HOME?.trim() || homedir()
-}
-
-/** Resolve the Claude Code `settings.json` path for an environment. */
-export function claudeSettingsPath(env: NodeJS.ProcessEnv = process.env): string {
-  const explicitDir = env.CLAUDE_CONFIG_DIR?.trim()
-  if (explicitDir) return join(explicitDir, "settings.json")
-  return join(resolveUserHome(env), ".claude", "settings.json")
 }
 
 /** Resolve Linux `systemd --user` service and timer unit paths for `quotapus sync-quota`. */
@@ -176,36 +163,13 @@ export function detectQuotaCollectorBinaries(env: NodeJS.ProcessEnv = process.en
   }
 }
 
-/** Read the current Claude Code `statusLine` ownership state without mutating anything. */
-export function readClaudeStatusLineState(
-  settingsFile: string,
-): "quotapus" | "custom" | "absent" {
-  if (!existsSync(settingsFile)) return "absent"
-  try {
-    const parsed = JSON.parse(readFileSync(settingsFile, "utf8")) as Record<string, unknown>
-    const statusLine = parsed?.statusLine
-    if (statusLine === undefined || statusLine === null) return "absent"
-    if (
-      typeof statusLine === "object" &&
-      !Array.isArray(statusLine) &&
-      (statusLine as { command?: unknown }).command === QUOTAPUS_CLAUDE_STATUSLINE_COMMAND
-    ) {
-      return "quotapus"
-    }
-    return "custom"
-  } catch {
-    return "custom"
-  }
-}
-
-/** Inspect local collector availability, periodic schedule files, and Claude `statusLine`. */
+/** Inspect local collector availability and periodic schedule files. */
 export function inspectSyncQuotaSetup(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
   runCmd?: ScheduleCommandRunner,
 ): SyncQuotaSetupInspection {
   const collectors = detectQuotaCollectorBinaries(env)
-  const settingsFile = claudeSettingsPath(env)
   const schedulePaths: string[] = []
   if (platform === "linux") {
     const unit = systemdSyncPaths(env)
@@ -224,8 +188,6 @@ export function inspectSyncQuotaSetup(
     scheduleInstalled,
     schedulePaths,
     ...(scheduleTimerState !== undefined ? { scheduleTimerState } : {}),
-    claudeStatusLine: readClaudeStatusLineState(settingsFile),
-    claudeSettingsPath: settingsFile,
   }
 }
 

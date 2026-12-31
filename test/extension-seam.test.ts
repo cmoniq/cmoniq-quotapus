@@ -1,5 +1,5 @@
 /**
- * Pro extension fallback resolution tests for quotapus Free Core.
+ * Pro extension fallback resolution tests for quotapus Free Core (WF-QTP-05).
  */
 import assert from "node:assert/strict"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"

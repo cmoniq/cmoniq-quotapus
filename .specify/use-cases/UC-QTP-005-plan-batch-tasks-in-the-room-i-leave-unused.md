@@ -1,7 +1,7 @@
 ---
 title: "UC-QTP-005 — Plan batch tasks in the room I leave unused"
 draft_state: reviewed
-reviewed_by: Simon
+reviewed_by: The developer
 reviewed: 2026-12-07
 verified: 2026-12-08
 ---
@@ -17,7 +17,7 @@ verified: 2026-12-08
 
 ## Story
 
-On a quiet week Simon leaves a third of the MiniMax week unused, and at the reset it is lost. The audits of his
+On a quiet week the developer leaves a third of the MiniMax week unused, and at the reset it is lost. The audits of his
 projects could have used it, but they can wait for their time - late in the week, earlier when many are open, and
 never in the hours in which he usually works.
 

@@ -37,7 +37,6 @@ export interface UninstallResult {
   readonly registryRemoved: boolean
   readonly skillsRemoved: readonly string[]
   readonly scheduleRemoved: readonly string[]
-  readonly claudeStatusLineRemoved: boolean
   readonly kept: readonly string[]
   readonly purged: readonly string[]
 }
@@ -52,7 +51,6 @@ export function runUninstall(options: UninstallOptions): UninstallResult {
   const registryPath = cmoniqToolsPath(env)
   const skillsRemoved = removeQuotapusSkills({ env }).removed
   const syncCleanup = uninstallSyncQuotaSchedule({
-    includeClaudeStatusLine: true,
     env,
     ...(options.runCmd ? { runCmd: options.runCmd } : {}),
   })
@@ -79,7 +77,6 @@ export function runUninstall(options: UninstallOptions): UninstallResult {
     registryRemoved,
     skillsRemoved,
     scheduleRemoved: syncCleanup.filesRemoved,
-    claudeStatusLineRemoved: syncCleanup.claudeStatusLineRemoved,
     kept,
     purged,
   }
@@ -91,7 +88,6 @@ export function renderUninstall(result: UninstallResult): string {
     result.registryRemoved ||
     result.skillsRemoved.length > 0 ||
     result.scheduleRemoved.length > 0 ||
-    result.claudeStatusLineRemoved ||
     result.purged.length > 0
   const lines: string[] = [
     removedAny
@@ -104,9 +100,6 @@ export function renderUninstall(result: UninstallResult): string {
   ]
   for (const file of result.scheduleRemoved) {
     lines.push(`  schedule removed: ${file}`)
-  }
-  if (result.claudeStatusLineRemoved) {
-    lines.push("  claude statusLine: removed quotapus command")
   }
   for (const file of result.purged) {
     lines.push(`  purged: ${file}`)

@@ -1,3 +1,4 @@
+/** Telemetry and feedback CLI tests for quotapus (SRQ-QTP-017, WF-QTP-07). */
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"

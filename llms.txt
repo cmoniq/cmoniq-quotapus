@@ -24,7 +24,7 @@ Use every drop of your AI subscription room.
 - `quotapus advise dismiss [--subscription <id|*>] [--pool <name>] [--for <duration>] [--until <iso>] [--clear] [--config <path>] [--json]`
 - `quotapus unreserved <add|list|remove> [options]`
 - `quotapus sync-activity [--machine <id>] [--subscription <id>] [--dry-run] [--json]`
-- `quotapus sync-quota [--provider <google|openai>...] [--from-claude-statusline] [--print-status] [--machine <id>] [--dry-run] [--json]`
+- `quotapus sync-quota [--provider <google|openai>...] [--from-stdin] [--subscription <id>] [--machine <id>] [--dry-run] [--json]`
 - `quotapus uninstall [--config <path>] [--purge] [--json]`
 - `quotapus telemetry [status|preview|enable|mute|disable|reset-id] [--json]`
 - `quotapus feedback [--rating 1-5] [--category <cat>] [--summary <text>] [--origin human|agent_assisted] [--dry-run|--send] [--json]`

@@ -78,15 +78,17 @@ Once `quotapus serve` is running on 127.0.0.1, run `quotapus limits --json` and 
 quotapus sync-quota
 
 # Install an opt-in periodic sync schedule (every 10 minutes by default; Linux systemd --user or macOS launchd)
-# Add --claude-statusline to wire Claude Code's statusLine without overwriting custom user settings
-quotapus sync-quota install --yes --claude-statusline
+quotapus sync-quota install --yes
+
+# Optional: wire Claude Code's passive statusLine via ide-adapter (migrates legacy quotapus entries; preserves custom user scripts)
+ide-adapter quota wire --ide claude-code
 
 # Inspect recorded quota history and burn-rate / projected-waste summary across providers
 quotapus limits --history --limit 20
 quotapus limits --history --summary
 ```
 
-To remove the periodic timer and quotapus-managed Claude `statusLine` later, run `quotapus sync-quota uninstall` (also run automatically by `quotapus uninstall`).
+To remove the periodic timer later, run `quotapus sync-quota uninstall` (also run automatically by `quotapus uninstall`). To remove `ide-adapter`-managed Claude `statusLine` wiring, run `ide-adapter quota unwire --ide claude-code`.
 
 ### Get manual-task advice and dismissible in-chat nudges
 

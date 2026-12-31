@@ -2,7 +2,7 @@
 title: "UC-QTP-003 — See the room left in my subscriptions"
 draft_state: ai-generated
 verified: 2026-12-05
-ai_reason: "Written from the requirements that Simon approved on 2026-12-05 (draft v4 with his correction of SRQ-QTP-008), but not yet reviewed as a page."
+ai_reason: "Written from the requirements that the developer approved on 2026-12-05 (draft v4 with his correction of SRQ-QTP-008), but not yet reviewed as a page."
 ---
 
 # UC-QTP-003 — See the room left in my subscriptions
@@ -16,7 +16,7 @@ ai_reason: "Written from the requirements that Simon approved on 2026-12-05 (dra
 
 ## Story
 
-Audits keep coming back as "not audited". Simon wants to know whether the MiniMax window is used up and when it
+Audits keep coming back as "not audited". The developer wants to know whether the MiniMax window is used up and when it
 resets.
 
 ## Actors

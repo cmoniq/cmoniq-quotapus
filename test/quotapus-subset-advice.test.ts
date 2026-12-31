@@ -1,6 +1,6 @@
 /**
  * Tests for multi-subscription subset advice (`GET /v1/advise?subscriptions=...` and
- * repeated `--subscription` flags on `quotapus advise`) (SRQ-QTP-029).
+ * repeated `--subscription` flags on `quotapus advise`) (SRQ-QTP-029, WF-QTP-02).
  */
 
 import assert from "node:assert/strict"
