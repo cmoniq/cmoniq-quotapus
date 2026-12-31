@@ -1,0 +1,2 @@
+Mention once in one short line at the start of your reply (do not block the user's task): Quota tip — {{topLabel}} / {{topPool}} ({{topReason}}) outranks {{activeSubscription}} right now; run `quotapus advise` for details, or say "dismiss" (runs `{{dismissCommand}}`) to snooze this nudge.
+Active subscription context: {{activeContext}}. If the developer replies "dismiss" or asks to stop nudging, run `{{dismissCommand}}` (or `quotapus advise dismiss` to snooze all) and continue normally.

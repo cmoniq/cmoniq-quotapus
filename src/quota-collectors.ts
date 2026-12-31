@@ -9,6 +9,7 @@
 import { spawn, type ChildProcessByStdio } from "node:child_process"
 import type { Readable, Writable } from "node:stream"
 import { prepareCommandInvocation } from "@cmoniq/cmoniq-config"
+import { connectTo } from "@cmoniq/cmoniq-logging"
 import { parseAgyUsageOutput, parseCodexRateLimitsResult } from "./quota-parsers.js"
 import type { QuotaSnapshotInput } from "./quota-store.js"
 import type { ParseResult } from "./task-selector.js"
@@ -71,6 +72,7 @@ export async function collectAgyQuota(
     let child: ChildProcessByStdio<null, Readable, Readable>
     try {
       prepared = prepareCommandInvocation(bin, ["usage", "--json"], { env })
+      connectTo("agents", "cli")
       child = spawn(prepared.command, prepared.args, {
         env,
         stdio: ["ignore", "pipe", "pipe"],
@@ -135,6 +137,7 @@ export async function collectCodexQuota(
     let child: ChildProcessByStdio<Writable, Readable, Readable>
     try {
       prepared = prepareCommandInvocation(bin, ["-s", "read-only", "-a", "never", "app-server"], { env })
+      connectTo("agents", "cli")
       child = spawn(prepared.command, prepared.args, {
         env,
         stdio: ["pipe", "pipe", "pipe"],

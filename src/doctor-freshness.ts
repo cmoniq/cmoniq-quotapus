@@ -6,7 +6,13 @@
  * PID-verified `rizzstructions` loopback `service.json`.
  */
 
-import { readCmoniqToolsRegistry } from "@cmoniq/cmoniq-config"
+import { readCmoniqToolsRegistry, readConnectionData, readMapExtension } from "@cmoniq/cmoniq-config"
+import {
+  formatDoctorConnectionLines,
+  inspectDoctorConnections,
+  type DoctorConnectionsReport,
+} from "@cmoniq/cmoniq-map"
+import { QUOTAPUS_TOOL } from "./registry.js"
 import { readAllQuotaSnapshots } from "./quota-store.js"
 import { rizzstructionsServiceUrl } from "./rizzstructions-publish.js"
 import {
@@ -16,7 +22,25 @@ import {
   type ScheduleCommandRunner,
   type SystemdTimerState,
 } from "./sync-quota-install.js"
-import type { DoctorCheck } from "./lifecycle-commands.js"
+import type { DoctorCheck, DoctorResult } from "./lifecycle-commands.js"
+
+/** Check map connections owned by `quotapus doctor` without affecting its exit code (SRQ-HRN-147). */
+export function inspectQuotapusDoctorConnections(env: NodeJS.ProcessEnv): DoctorConnectionsReport {
+  return inspectDoctorConnections(
+    QUOTAPUS_TOOL,
+    () => readConnectionData(env),
+    () => readMapExtension(env),
+  )
+}
+
+/** Render `quotapus doctor` checks and any map connection results for human output. */
+export function formatQuotapusDoctorText(result: DoctorResult): string {
+  const lines = result.checks.map(
+    (check) => `${check.ok ? "ok  " : "FAIL"} ${check.name}: ${check.detail}${check.remediation ? ` -> ${check.remediation}` : ""}`,
+  )
+  for (const line of formatDoctorConnectionLines(result.connections)) lines.push(`map  ${line}`)
+  return lines.join("\n")
+}
 
 /** Freshness threshold matching rizzstructions' `quota-advice` staleness guard (30 minutes). */
 export const QUOTA_FRESHNESS_MAX_AGE_MS = 30 * 60 * 1000

@@ -45,6 +45,7 @@ export function runScheduleCommand(
   args: readonly string[],
   env: NodeJS.ProcessEnv = process.env,
 ): ScheduleCommandResult {
+  // connection: outside — the scheduler of the operating system
   const res = spawnSync(command, args, { encoding: "utf8", env })
   return {
     status: res.status,

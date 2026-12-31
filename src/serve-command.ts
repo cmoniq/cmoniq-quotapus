@@ -68,7 +68,9 @@ export async function serve(options: ServeOptions): Promise<void> {
       subscriptionKey: (name) => readSubscriptionKey(reader, holder.config, name),
       stateDir: resolveStateDir,
     })
-      .then((advice) => publishQuotaAdviceToRizzstructions(advice, { env }))
+      .then((advice) =>
+        publishQuotaAdviceToRizzstructions(advice, { env, stateDir: resolveStateDir() }),
+      )
       .catch(() => {})
   }
   scheduleListeners.add(pushLocalAdvice)

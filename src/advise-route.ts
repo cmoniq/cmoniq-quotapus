@@ -137,7 +137,12 @@ export async function answerAdviseRoute(
     ...(subscriptions !== undefined ? { subscriptions } : {}),
   })
   if (subscriptions === undefined && !includeAllPools) {
-    void publishQuotaAdviceToRizzstructions(advice)
+    const stateDir = dependencies.stateDir?.()
+    const now = dependencies.now ? dependencies.now() : new Date()
+    void publishQuotaAdviceToRizzstructions(advice, {
+      ...(stateDir ? { stateDir } : {}),
+      nowMs: now.getTime(),
+    })
   }
   answerJson(response, 200, advice)
 }
@@ -217,7 +222,7 @@ export async function answerAdviseDismissRoute(
       return
     }
     const advice = await computeCurrentAdvice(dependencies)
-    void publishQuotaAdviceToRizzstructions(advice)
+    void publishQuotaAdviceToRizzstructions(advice, { stateDir, nowMs: now.getTime() })
     reportNote("quotapus dismissed subscription advice nudge", "quotapus.advise.dismissed", {
       subscription: added.dismissal.subscription,
       ...(added.dismissal.pool ? { pool: added.dismissal.pool } : {}),
@@ -253,7 +258,7 @@ export async function answerAdviseDismissRoute(
     now,
   )
   const advice = await computeCurrentAdvice(dependencies)
-  void publishQuotaAdviceToRizzstructions(advice)
+  void publishQuotaAdviceToRizzstructions(advice, { stateDir, nowMs: now.getTime() })
   reportNote("quotapus cleared subscription advice dismissals", "quotapus.advise.dismiss_cleared", {
     removed: cleared.removed,
   })

@@ -9,6 +9,7 @@
  * and the answer of the tool carries the numbers of the room and nothing else.
  */
 
+import { connectTo } from "@cmoniq/cmoniq-logging"
 import type { QuotapusConfig } from "./config.js"
 import { resolveFiveHourMax } from "./five-hour-max.js"
 import { validateLimitsAnswer } from "./limits-report.js"
@@ -317,15 +318,14 @@ function windowsOf(
         readAt,
       }
     }
-    const shareLeft = window.shareLeft
-    const clampedShare = Math.max(0, Math.min(1, shareLeft))
+    const clampedShare = Math.max(0, Math.min(1, window.shareLeft))
     const fiveHourMax = window.window === "5h" ? resolveMax(window.model) : undefined
     return {
       id,
       model: window.model,
       window: window.window,
       state: "known",
-      shareLeft,
+      shareLeft: window.shareLeft,
       ...(window.left === undefined ? {} : { left: window.left }),
       ...(window.total === undefined ? {} : { total: window.total }),
       ...(window.used === undefined ? {} : { used: window.used }),
@@ -363,6 +363,7 @@ async function callTokenPlan(options: {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), Math.max(1, options.timeoutSeconds) * 1000)
   try {
+    connectTo("providers", "http")
     const response = await (options.fetchImpl ?? fetch)(url, {
       method: "GET",
       headers: { authorization: `Bearer ${options.providerKey}`, accept: "application/json" },

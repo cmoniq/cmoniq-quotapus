@@ -310,12 +310,67 @@ export type {
   AdviceDismissal,
 } from "./advise-dismiss-store.js"
 export {
+  QUOTA_ADVICE_KNOWN_SUBSCRIPTIONS,
+  QUOTA_ADVICE_MAX_AGE_MS,
+  QUOTA_ADVICE_MIN_URGENCY_RATIO,
+  QUOTA_ADVICE_PROGRAM_SUBSCRIPTION_MAP,
+  QUOTA_ADVICE_RULE_ID,
+  buildQuotaAdviceFacts,
+  evaluateQuotaSwitchNudge,
+  hasExpiredAdviceReset,
+  inferSubscriptionFromModel,
+  isAdviceCandidateDismissed,
+  isQuotaAdviceOwnerDisabled,
+  isValidQuotaAdviceCandidate,
+  matchingAdviceDismissalKind,
+  meetsQuotaUrgencySwitchMargin,
+  quotaAdviceDismissCommand,
+  renderQuotaAdviceInstruction,
+  resolveActiveSubscription,
+  topAdviceTargetKey,
+} from "./quota-advice-policy.js"
+export type {
+  QuotaAdviceCandidate,
+  QuotaAdviceContributionFacts,
+  QuotaAdviceDismissal,
+  QuotaAdviceInstructionForms,
+  QuotaAdviceSessionState,
+  QuotaAdviceSnapshot,
+  QuotaSwitchNudge,
+} from "./quota-advice-policy.js"
+export {
+  QUOTA_ADVICE_CONTRIBUTION_CONTRACT_VERSION,
+  QUOTA_ADVICE_CONTRIBUTION_ID,
+  QUOTA_ADVICE_CONTRIBUTION_REF,
+  buildQuotaAdviceContributionRequest,
+  computeQuotaAdviceExpiresAt,
+  evaluateMachineQuotaAdvice,
+} from "./quota-advice-contribution.js"
+export type {
+  ActiveQuotaAdviceContributionEnvelope,
+  EvaluateMachineQuotaAdviceOptions,
+  MachineQuotaAdviceDecision,
+  QuotaAdviceContributionContentRef,
+  QuotaAdviceContributionMatch,
+  QuotaAdviceContributionRequest,
+  QuotaAdviceSuppressionReason,
+  WithdrawQuotaAdviceContributionEnvelope,
+} from "./quota-advice-contribution.js"
+export {
+  QUOTA_ADVICE_CONTRIBUTION_STATE_FILENAME,
   QUOTA_ADVICE_NAMESPACE,
   RIZZSTRUCTIONS_PUBLISH_TIMEOUT_MS,
   publishQuotaAdviceToRizzstructions,
+  readBundledQuotaAdviceContributionRef,
+  resolveNextContributionRevision,
+  rizzstructionsServiceInfo,
   rizzstructionsServiceUrl,
 } from "./rizzstructions-publish.js"
-export type { PublishQuotaAdviceOptions } from "./rizzstructions-publish.js"
+export type {
+  PublishQuotaAdviceOptions,
+  QuotaAdviceContributionRevisionState,
+  RizzstructionsServiceInfo,
+} from "./rizzstructions-publish.js"
 export { answerAdviseDismissRoute, answerAdviseRoute, computeCurrentAdvice } from "./advise-route.js"
 export { QUOTAPUS_ADVISE_LEVEL, runAdviseCommand } from "./advise-command.js"
 export { readLimits } from "./limits.js"

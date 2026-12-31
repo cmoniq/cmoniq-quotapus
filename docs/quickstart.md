@@ -97,7 +97,7 @@ quotapus advise
 quotapus advise --all-pools --json
 ```
 
-When `rizzstructions` is running locally, `quotapus` automatically publishes advice as machine-wide state (`POST /state`, `scope: "machine"`, `namespace: "quota-advice"`). `rizzstructions` then emits a low-noise 1-line switch nudge in OpenCode, Claude Code, Codex, or Antigravity only when `#1` is another subscription with significantly higher urgency (or the active subscription is exhausted). Snooze or resume nudges any time:
+When `rizzstructions` is running locally, `quotapus` — the sole owner of subscription-advice policy and wording — evaluates freshness, urgency (`>= 1.25x`), resets, and dismissals, and publishes its `quotapus/quota-advice` contribution (`POST /state`, `scope: "machine"`, `contribute`, with automatic legacy fallback for older `rizzstructions` services). `rizzstructions` keeps only generic delivery state and surfaces a low-noise 1-line switch nudge once per target in OpenCode, Claude Code, Codex, or Antigravity. Snooze or resume nudges any time:
 
 ```bash
 # Snooze all switch nudges for 4 hours (default) or target one subscription

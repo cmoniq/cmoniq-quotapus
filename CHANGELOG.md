@@ -2,6 +2,22 @@
 
 All notable changes to `@cmoniq/cmoniq-quotapus` are documented in this file.
 
+## 0.9.0 - 2026-12-31
+
+### added
+
+- port quota-advice policy, wording, and rizzdeck contribution into quotapus (SRQ-QTP-025, SRQ-RIZ-079, SRQ-RIZ-040)
+
+### changed
+
+- update interface map enrichment and SRQ verification cells for quota-advice ownership (SRQ-QTP-025, SRQ-RIZ-079, SRQ-RIZ-040)
+
+### Documentation
+
+- document quotapus quota-advice ownership, interop contract, and native decision (SRQ-QTP-025, SRQ-RIZ-079, SRQ-RIZ-040)
+- use canonical lowercase quotapus terminology in native-decision doc (SRQ-QTP-025, SRQ-RIZ-079, SRQ-RIZ-040)
+- record native decision and observable quota facts for quota-advice (SRQ-QTP-025, SRQ-RIZ-079, SRQ-RIZ-040)
+
 ## 0.8.0 - 2026-12-29
 
 ### Added

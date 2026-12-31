@@ -14,9 +14,13 @@ import {
   type CmoniqToolEntry,
   type TelemetryDoctorStatus,
 } from "@cmoniq/cmoniq-config"
+import type { DoctorConnectionsReport } from "@cmoniq/cmoniq-map"
 import { asOneLine } from "./cli-refusals.js"
 import { defaultQuotapusStateDir, loadConfig } from "./config.js"
-import { checkQuotaFreshnessDoctor, checkRizzstructionsDoctor } from "./doctor-freshness.js"
+import {
+  checkQuotaFreshnessDoctor, checkRizzstructionsDoctor,
+  formatQuotapusDoctorText, inspectQuotapusDoctorConnections,
+} from "./doctor-freshness.js"
 import { printResult, reportError, reportNote, reportRefusal } from "./output.js"
 import { QUOTAPUS_PACKAGE, QUOTAPUS_TOOL } from "./registry.js"
 import { createSecretReader } from "./secrets.js"
@@ -93,6 +97,7 @@ export interface DoctorResult {
   readonly registryPath: string
   readonly telemetry: TelemetryDoctorStatus
   readonly checks: readonly DoctorCheck[]
+  readonly connections: DoctorConnectionsReport
 }
 
 /** Path to the shipped starter configuration template inside the quotapus package. */
@@ -293,6 +298,7 @@ export function runDoctor(options: {
     registryPath,
     telemetry: readQuotapusTelemetryStatus(env),
     checks,
+    connections: inspectQuotapusDoctorConnections(env),
   }
 }
 
@@ -347,13 +353,7 @@ export function runLifecycleCommand(
       return 0
     }
     const result = runDoctor({ configPath, env })
-    printResult(
-      json
-        ? JSON.stringify(result, null, 2)
-        : result.checks
-            .map((check) => `${check.ok ? "ok  " : "FAIL"} ${check.name}: ${check.detail}${check.remediation ? ` -> ${check.remediation}` : ""}`)
-            .join("\n"),
-    )
+    printResult(json ? JSON.stringify(result, null, 2) : formatQuotapusDoctorText(result))
     return result.ok ? 0 : 1
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err)

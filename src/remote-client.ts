@@ -181,6 +181,7 @@ export async function requestQuotapusJson(options: {
       options.apiToken,
       options.body !== undefined ? { "content-type": "application/json" } : {},
     )
+    // connection: outside — the service of quotapus itself
     const response = await (options.fetchImpl ?? fetch)(url, {
       method: options.method,
       headers,

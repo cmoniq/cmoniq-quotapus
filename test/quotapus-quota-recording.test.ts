@@ -369,7 +369,7 @@ describe("SRQ-QTP-022: multi-provider quota snapshot store, staleness, and JSONL
             subscription: "claude",
             label: "Claude",
             source: "claude-statusline",
-            sourceMachine: "simon-desktop",
+            sourceMachine: "dev-workstation",
             readAt: at.toISOString(),
             windows: [{ model: "general", window: "week", shareLeft: sample.shareLeft, resetAt: sample.resetAt }],
           },

@@ -59,7 +59,7 @@ describe("SRQ-QTP-033: provider run lease store and config bounds", () => {
       // Acquire lease for claude.
       const acquired = acquireProviderLease(
         stateDir,
-        { subscription: "claude", holder: "marvin-supervisor", ttlSeconds: 120 },
+        { subscription: "claude", holder: "supervisor-agent", ttlSeconds: 120 },
         { now: t0 },
       )
       assert.equal(acquired.ok, true)
@@ -75,13 +75,13 @@ describe("SRQ-QTP-033: provider run lease store and config bounds", () => {
       // Concurrent acquire for same subscription fails with conflict naming holder & expiresAt.
       const conflict = acquireProviderLease(
         stateDir,
-        { subscription: "claude", holder: "mail-drafter", ttlSeconds: 60 },
+        { subscription: "claude", holder: "reply-worker", ttlSeconds: 60 },
         { now: new Date(t0.getTime() + 10_000) },
       )
       assert.equal(conflict.ok, false)
       if (!conflict.ok) {
         assert.equal(conflict.kind, "conflict")
-        assert.equal(conflict.holder, "marvin-supervisor")
+        assert.equal(conflict.holder, "supervisor-agent")
         assert.equal(conflict.expiresAt, "2026-12-28T21:02:00.000Z")
       }
 
@@ -127,7 +127,7 @@ describe("SRQ-QTP-033: provider run lease store and config bounds", () => {
       assert.equal(readActiveProviderLeases(stateDir, tAfterExpiry).length, 0)
       const reacquired = acquireProviderLease(
         stateDir,
-        { subscription: "claude", holder: "mail-drafter", ttlSeconds: 60 },
+        { subscription: "claude", holder: "reply-worker", ttlSeconds: 60 },
         { now: tAfterExpiry },
       )
       assert.equal(reacquired.ok, true)
@@ -248,12 +248,12 @@ describe("SRQ-QTP-033: HTTP /v1/leases routes, concurrency, and restart persiste
         fetch(`${first.baseUrl}/v1/leases/claude`, {
           method: "POST",
           headers: authHeaders,
-          body: JSON.stringify({ holder: "marvin-supervisor", ttlSeconds: 120 }),
+          body: JSON.stringify({ holder: "supervisor-agent", ttlSeconds: 120 }),
         }),
         fetch(`${first.baseUrl}/v1/leases/claude`, {
           method: "POST",
           headers: authHeaders,
-          body: JSON.stringify({ holder: "board-mail-drafter", ttlSeconds: 120 }),
+          body: JSON.stringify({ holder: "host-reply-worker", ttlSeconds: 120 }),
         }),
       ])
       const statuses = [resA.status, resB.status].sort()
@@ -338,7 +338,7 @@ describe("SRQ-QTP-033: HTTP /v1/leases routes, concurrency, and restart persiste
       const afterExpire = await fetch(`${first.baseUrl}/v1/leases/claude/acquire`, {
         method: "POST",
         headers: authHeaders,
-        body: JSON.stringify({ holder: "marvin-supervisor", ttlSeconds: 60 }),
+        body: JSON.stringify({ holder: "supervisor-agent", ttlSeconds: 60 }),
       })
       assert.equal(afterExpire.status, 201)
       const acquiredAfterExpire = (await afterExpire.json()) as { lease: { leaseToken: string } }
@@ -346,7 +346,7 @@ describe("SRQ-QTP-033: HTTP /v1/leases routes, concurrency, and restart persiste
       const getSingle = await fetch(`${first.baseUrl}/v1/leases/claude`, { headers: authHeaders })
       assert.equal(getSingle.status, 200)
       const singleText = await getSingle.text()
-      assert.equal(singleText.includes("marvin-supervisor"), true)
+      assert.equal(singleText.includes("supervisor-agent"), true)
       assert.equal(singleText.includes(acquiredAfterExpire.lease.leaseToken), false)
 
       const delRelease = await fetch(`${first.baseUrl}/v1/leases/claude`, {

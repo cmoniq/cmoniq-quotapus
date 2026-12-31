@@ -147,6 +147,7 @@ export async function loadQuotapusExtension(
   options: QuotapusExtensionLoadOptions = {},
 ): Promise<QuotapusExtension | undefined> {
   const env = options.env ?? process.env
+  // connection: outside — the Pro package of quotapus
   const importModule = options.importModule ?? ((target: string) => import(target))
 
   const explicit = specifier !== undefined ? specifier : env["QUOTAPUS_EXTENSION"]

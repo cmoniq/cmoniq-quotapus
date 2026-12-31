@@ -19,7 +19,7 @@
  */
 
 import { Agent, fetch as undiciFetch } from "undici"
-import { outgoingHeaders } from "@cmoniq/cmoniq-logging"
+import { connectTo, outgoingHeaders } from "@cmoniq/cmoniq-logging"
 import { hasAnswer, readAnswer, readUsage } from "./upstream-answer.js"
 import { carriesLimitCode, failureOfStatus, findResetAt, unreachableMessage, withProviderReason } from "./upstream-failure.js"
 import { parseBody } from "./upstream-fields.js"
@@ -109,6 +109,7 @@ export async function callProvider(call: UpstreamCall): Promise<UpstreamResult> 
     timeout_seconds: call.timeoutSeconds,
   })
   try {
+    connectTo("providers", "http")
     const response = await send(endpoint, {
       method: "POST",
       headers: {

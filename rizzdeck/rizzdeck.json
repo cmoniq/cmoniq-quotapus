@@ -125,5 +125,47 @@
         "callout": "warning"
       }
     }
+  ],
+  "contributions": [
+    {
+      "id": "quota-advice",
+      "label": "subscription quota advice",
+      "purpose": "Nudges the developer once per session when a different AI subscription has meaningfully higher expiring room than the active IDE subscription, with instant dismissal support.",
+      "wireId": "quota-advice",
+      "supersedesLegacyRuleId": "quota-advice",
+      "on": [
+        "prompt"
+      ],
+      "priority": "low",
+      "factKeys": [
+        "targetKey",
+        "topSubscription",
+        "topLabel",
+        "topPool",
+        "topReason",
+        "activeSubscription",
+        "activeContext",
+        "dismissCommand"
+      ],
+      "pace": {
+        "perRevision": true
+      },
+      "maxAgeMs": 1800000,
+      "settledBy": [
+        {
+          "commandMatches": "\\bquotapus\\s+advise\\s+dismiss\\b"
+        }
+      ],
+      "followUpChecks": [
+        {
+          "commandMatches": "\\bquotapus\\s+advise\\s+dismiss\\b"
+        }
+      ],
+      "forms": {
+        "fullFile": "files/quota-advice.md",
+        "brief": "Mention once in one short line at the start of your reply (do not block the user's task): Quota tip — {{topLabel}} / {{topPool}} ({{topReason}}) outranks {{activeSubscription}} right now; run `quotapus advise` for details, or say \"dismiss\" (runs `{{dismissCommand}}`) to snooze this nudge.",
+        "nudge": "Quota tip (mention in 1 line, non-blocking): {{topLabel}} / {{topPool}} ({{topReason}}) outranks {{activeSubscription}}; dismiss with `{{dismissCommand}}`."
+      }
+    }
   ]
 }
